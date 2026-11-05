@@ -1245,3 +1245,14 @@ textarea {
   color: var(--accent);
   text-underline-offset: 3px;
 }
+
+/* 2.9: the notifications offer on the board, after a member's first mention. */
+.card.offer {
+  margin-block: 12px 4px;
+}
+
+/* 2.9: the page an approval link opens (Approve, or "This wasn't me"). */
+.card.approval {
+  margin-block: 0 16px;
+  scroll-margin-top: 16px;
+}

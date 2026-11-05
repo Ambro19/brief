@@ -7,6 +7,7 @@
  *     https://briefmessage.net/?verify=<secret>     confirm an email address
  *     https://briefmessage.net/?reset=<secret>      choose a new password
  *     https://briefmessage.net/?invite=<secret>     create an account on a closed board (2.5)
+ *     https://briefmessage.net/?approve=<secret>    approve, or refuse, a change of address (2.9)
  *
  * The app reads the secret, takes it out of the address bar at once (so it is not left in the
  * browser's history, a bookmark or a screenshot), and sends it to the API. Opening the link
@@ -14,7 +15,7 @@
  * safety does not use the link up.
  */
 export interface MailedLink {
-  kind: "verify" | "reset" | "invite";
+  kind: "verify" | "reset" | "invite" | "approve";
   secret: string;
 }
 
@@ -26,7 +27,7 @@ export function takeMailedLink(): MailedLink | null {
   let found: MailedLink | null = null;
   try {
     const query = new URLSearchParams(window.location.search);
-    for (const kind of ["verify", "reset", "invite"] as const) {
+    for (const kind of ["verify", "reset", "invite", "approve"] as const) {
       const secret = query.get(kind);
       if (secret !== null) {
         if (found === null && SECRET.test(secret)) found = { kind, secret };

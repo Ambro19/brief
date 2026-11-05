@@ -72,7 +72,7 @@ export const api = {
    */
   async serverInfo(): Promise<ServerInfo> {
     const body =
-      (await jsonOrNull<{ password_policy?: string; email?: string; board?: string; sessions?: string; push?: string }>(
+      (await jsonOrNull<{ password_policy?: string; email?: string; board?: string; sessions?: string; push?: string; account_changes?: string }>(
         await request("GET", "/health"),
       )) ?? {};
     return {
@@ -81,6 +81,7 @@ export const api = {
       board: body.board === "closed" ? "closed" : "open",
       sessions: body.sessions === "kept",
       push: body.push === "on",
+      accountChanges: body.account_changes === "on",
     };
   },
 
@@ -198,9 +199,48 @@ export const api = {
     await request("POST", "/email/verification", undefined, token);
   },
 
-  /** Uses the secret from a confirmation link. Needs no sign-in: holding the link is the proof. */
-  async verifyEmail(secret: string): Promise<void> {
-    await request("POST", "/email/verify", { token: secret });
+  /**
+   * Uses the secret from a confirmation link. Needs no sign-in: holding the link is the proof.
+   * 2.9: "changed" when it finished a change of address; "first" otherwise (older servers answer
+   * with no body).
+   */
+  async verifyEmail(secret: string): Promise<"first" | "changed"> {
+    const body = await jsonOrNull<{ email_changed?: boolean }>(await request("POST", "/email/verify", { token: secret }));
+    return body?.email_changed === true ? "changed" : "first";
+  },
+
+  /** 2.9: what an approval link is about, without using it. 400 if it no longer works. */
+  async changeApproval(secret: string): Promise<{ username: string; email: string; new_email: string }> {
+    return (await request("POST", "/email/change/approval", { token: secret })).json();
+  },
+
+  /** 2.9: the Approve button of the approval page. */
+  async approveChange(secret: string): Promise<void> {
+    await request("POST", "/email/change/approve", { token: secret });
+  },
+
+  /** 2.9: "This wasn't me" on the approval page: the change is dropped. */
+  async denyChange(secret: string): Promise<void> {
+    await request("POST", "/email/change/deny", { token: secret });
+  },
+
+  /**
+   * 2.9: a new password while signed in. Every other device is signed out; this one gets a new
+   * token, which the caller must keep using (as after signOutOthers). 403: the current password is wrong.
+   */
+  async changePassword(token: string, currentPassword: string, newPassword: string): Promise<string> {
+    const response = await request("POST", "/password/change", { current_password: currentPassword, new_password: newPassword }, token);
+    return response.headers.get(TOKEN_HEADER) ?? token;
+  },
+
+  /** 2.9: a new address for an account whose address is confirmed: an approval link goes to the current address. */
+  async requestEmailChange(token: string, email: string, password: string): Promise<Profile> {
+    return (await request("POST", "/email/change", { email, password }, token)).json();
+  },
+
+  /** 2.9: forgets a change of address that was not confirmed yet. */
+  async cancelEmailChange(token: string): Promise<Profile> {
+    return (await request("POST", "/email/change/cancel", undefined, token)).json();
   },
 
   /** "Forgot password?" The server answers the same whether or not the address has an account. */

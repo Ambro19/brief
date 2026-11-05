@@ -127,3 +127,24 @@ export function saveSeenMentionId(accountId: number, messageId: number): void {
     /* without storage, mentions simply show as new again after a reload */
   }
 }
+
+/**
+ * 2.9: the member answered the notifications offer on the board ("Not now", or turned them on).
+ * Kept per account in this browser, so the offer appears once and never comes back after "Not now".
+ * Without storage the offer may show again after a reload; Your account still has the full card.
+ */
+export function pushOfferAnswered(accountId: number): boolean {
+  try {
+    return window.localStorage.getItem(`brief.pushOffer.${accountId}`) !== null;
+  } catch {
+    return false;
+  }
+}
+
+export function savePushOfferAnswered(accountId: number): void {
+  try {
+    window.localStorage.setItem(`brief.pushOffer.${accountId}`, "answered");
+  } catch {
+    /* see pushOfferAnswered */
+  }
+}

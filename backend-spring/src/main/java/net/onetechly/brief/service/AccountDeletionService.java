@@ -76,10 +76,14 @@ public class AccountDeletionService {
         if (account.getEmail() != null) {
             bounces.forget(account.getEmail()); // 2.7: a bounce report about the address goes too
         }
+        if (account.getPendingEmail() != null) {
+            bounces.forget(account.getPendingEmail()); // 2.9: and one about an address the member was changing to
+        }
         accounts.delete(account);
     }
 
-    private static boolean passwordMatches(Account account, String password) {
+    /** True if the password is this account's. Shared with AccountEmailService (2.9: a change of password or address). */
+    static boolean passwordMatches(Account account, String password) {
         if (password == null) {
             return false;
         }

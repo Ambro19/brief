@@ -22,6 +22,13 @@ public class AccountToken {
     public static final String VERIFY = "verify";
     /** The link lets its holder set a new password. */
     public static final String RESET = "reset";
+    /** 2.9: the link confirms a new address for an account whose address was confirmed before. */
+    public static final String CHANGE = "change";
+    /**
+     * 2.9: the link, mailed to the current address, that approves a change of address. Only once
+     * it is opened does the new address get its CHANGE link: a password alone cannot move an account.
+     */
+    public static final String APPROVE = "approve";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -47,6 +54,13 @@ public class AccountToken {
 
     @Column(name = "created_at", nullable = false)
     private Long createdAt;
+
+    /**
+     * 2.9: the address this link is about: for "approve" and "change", the new address the
+     * account is moving to. Null for "verify" and "reset" (the account's own address).
+     */
+    @Column(name = "address", length = 254)
+    private String address;
 
     /** JPA needs a no-argument constructor to create objects from query results. */
     protected AccountToken() {
@@ -90,6 +104,14 @@ public class AccountToken {
 
     public long getCreatedAt() {
         return createdAt;
+    }
+
+    public String getAddress() {
+        return address;
+    }
+
+    public void setAddress(String address) {
+        this.address = address;
     }
 
     /** True while the link can still be used: not used before, and not past its time. */

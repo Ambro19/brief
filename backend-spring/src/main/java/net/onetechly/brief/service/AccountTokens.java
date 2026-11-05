@@ -62,6 +62,11 @@ public class AccountTokens {
      * @return the secret to put into the link. It is not stored and cannot be read back.
      */
     public String issue(int accountId, String purpose) {
+        return issue(accountId, purpose, null);
+    }
+
+    /** 2.9: as above, for a link about one address (the two steps of a change of address). */
+    public String issue(int accountId, String purpose, String address) {
         long now = clockSeconds.getAsLong();
         List<AccountToken> earlier = tokens.findByAccountIdAndPurpose(accountId, purpose);
         if (!earlier.isEmpty()) {
@@ -71,7 +76,9 @@ public class AccountTokens {
         random.nextBytes(secret);
         String text = ENCODER.encodeToString(secret);
         long lifetime = AccountToken.RESET.equals(purpose) ? RESET_SECONDS : VERIFY_SECONDS;
-        tokens.save(new AccountToken(accountId, purpose, hash(text), now, now + lifetime));
+        AccountToken token = new AccountToken(accountId, purpose, hash(text), now, now + lifetime);
+        token.setAddress(address);
+        tokens.save(token);
         return text;
     }
 
@@ -117,6 +124,42 @@ public class AccountTokens {
             newest = Math.max(newest, token.getCreatedAt());
         }
         return newest < 0 ? -1 : Math.max(0, clockSeconds.getAsLong() - newest);
+    }
+
+    /**
+     * 2.9: retires every unused link of these purposes for this account. After a new password or a
+     * new address, a link mailed before (a password link to an old inbox, say) must not work any
+     * more (independent review of 2.9.0).
+     */
+    public void retire(int accountId, String... purposes) {
+        long now = clockSeconds.getAsLong();
+        for (String purpose : purposes) {
+            tokens.retire(accountId, purpose, now);
+        }
+    }
+
+    /**
+     * 2.9: forgets the address in every link of this account: a change of address was cancelled,
+     * or stopped by a new password. Its links then confirm nothing (they need the pending address).
+     */
+    public void forgetAddresses(int accountId) {
+        tokens.forgetAddresses(accountId);
+    }
+
+    /** 2.9: forgets the address held by links that have expired (Privacy notice). */
+    public void forgetExpiredAddresses() {
+        tokens.forgetExpiredAddresses(clockSeconds.getAsLong());
+    }
+
+    /** True while a link of this purpose made for this account can still be used. */
+    public boolean hasUsable(int accountId, String purpose) {
+        long now = clockSeconds.getAsLong();
+        for (AccountToken token : tokens.findByAccountIdAndPurpose(accountId, purpose)) {
+            if (token.isUsableAt(now)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** SHA-256 of the secret, as 64 hexadecimal characters. */

@@ -58,6 +58,17 @@ public class Account {
     private Long emailVerifiedAt;
 
     /**
+     * 2.9: a new address the member asked for, waiting for its confirmation link to be opened.
+     * Until then email (the confirmed one) stays as it is. See AccountEmailService.requestEmailChange.
+     */
+    @Column(name = "pending_email", length = 254)
+    private String pendingEmail;
+
+    /** 2.9: seconds since 1970 when the link for pendingEmail expires; null when nothing is pending. */
+    @Column(name = "pending_email_until")
+    private Long pendingEmailUntil;
+
+    /**
      * Which "generation" of login tokens is current for this account (2.4). A token carries
      * the number it was issued under and is accepted only while that is still this number.
      * Setting a new password adds one: every token issued before is then refused.
@@ -119,6 +130,20 @@ public class Account {
     public void setEmail(String email) {
         this.email = email;
         this.emailVerifiedAt = null;
+    }
+
+    public String getPendingEmail() {
+        return pendingEmail;
+    }
+
+    public Long getPendingEmailUntil() {
+        return pendingEmailUntil;
+    }
+
+    /** Sets a pending address and when its link expires, or clears both (null, null). */
+    public void setPendingEmail(String pendingEmail, Long until) {
+        this.pendingEmail = pendingEmail;
+        this.pendingEmailUntil = until;
     }
 
     public Long getEmailVerifiedAt() {

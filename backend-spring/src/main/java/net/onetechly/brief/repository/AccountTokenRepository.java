@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
@@ -27,4 +28,29 @@ public interface AccountTokenRepository extends JpaRepository<AccountToken, Inte
     @Modifying
     @Query("update AccountToken t set t.usedAt = :now where t.tokenId = :id and t.usedAt is null and t.expiresAt > :now")
     int claim(@Param("id") Integer tokenId, @Param("now") Long now);
+
+    /**
+     * 2.9: forgets the address held by links that have expired (the links of a change of address,
+     * after 24 hours), as the Privacy notice promises. The row itself stays:
+     * secondsSinceLastIssue still needs its date.
+     */
+    @Transactional
+    @Modifying
+    @Query("update AccountToken t set t.address = null where t.expiresAt < :now and t.address is not null")
+    int forgetExpiredAddresses(@Param("now") Long now);
+
+    /**
+     * 2.9: retires the unused links of one purpose for one account, at once (they count as used).
+     * The rows stay, so the one-mail-a-minute rule still sees when they were made.
+     */
+    @Transactional
+    @Modifying
+    @Query("update AccountToken t set t.usedAt = :now where t.accountId = :id and t.purpose = :purpose and t.usedAt is null")
+    int retire(@Param("id") Integer accountId, @Param("purpose") String purpose, @Param("now") Long now);
+
+    /** 2.9: forgets the address in every link of one account (a change of address cancelled or stopped). */
+    @Transactional
+    @Modifying
+    @Query("update AccountToken t set t.address = null where t.accountId = :id and t.address is not null")
+    int forgetAddresses(@Param("id") Integer accountId);
 }

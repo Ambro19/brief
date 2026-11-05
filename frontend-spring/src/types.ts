@@ -61,6 +61,8 @@ export interface ServerInfo {
   board: "open" | "closed";
   sessions: boolean;
   push: boolean;
+  /** 2.9: password and confirmed address can be changed while signed in. False on older servers. */
+  accountChanges: boolean;
 }
 
 /** One place where the member is signed in (GET /sessions, 2.8). Times are seconds since 1970. */
@@ -96,6 +98,12 @@ export interface Profile {
   is_owner?: boolean;
   /** 2.7: mail to the address is known to bounce (absent on older servers). */
   email_bounced?: boolean;
+  /** 2.9: a new address waiting for its link to be opened; the account keeps `email` until then. */
+  pending_email?: string | null;
+  /** 2.9: mail to the pending address could not be delivered. */
+  pending_email_bounced?: boolean;
+  /** 2.9: which link the change waits for: "approve" (at the current address), then "confirm" (at the new one). */
+  pending_email_step?: "approve" | "confirm" | null;
 }
 
 /** What an invitation link tells the person who opened it (POST /invitations/lookup, 2.5). */

@@ -208,6 +208,9 @@ What the deployed application reads:
   browser maker's push service cannot read it; on iPhone and iPad from the installed app). **Stay signed
   in** now lasts 30 days from the last use; sessions are kept in the database, so signing out is permanent;
   **Your account** lists where you are signed in and signs any device out, or all but this one.
+- **Since 2.9:** **Your account** changes the **password** (every other device is signed out) and a confirmed
+  **email address** (the current address approves, then the new one confirms; the account keeps the old one
+  until then). The offer to turn on notifications appears once on the board, after a member's first mention.
 - **Since 2.6:** a **Help Center** (`/help/index.html`, the **Help** link beside Privacy): what Brief! is,
   who it is for, getting started, an FAQ, pricing (free during early access) and the refund policy.
 - Posts of up to 255 characters, with the limit drawn as a ruler while you type.

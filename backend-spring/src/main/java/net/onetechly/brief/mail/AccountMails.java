@@ -59,6 +59,67 @@ public class AccountMails {
                         + "If you do not know " + inviterName + ", you can ignore this message: nothing happens unless you open the link.\n"));
     }
 
+    /**
+     * 2.9, step 1 of a change of address: the current address approves it. The new address is
+     * shown in full: this is the confirmed inbox of the account, and its owner must see what they
+     * are approving. Nothing goes to the new address before the approval.
+     *
+     * The link opens a page that shows the change with two buttons, Approve and "This wasn't me":
+     * opening the link does nothing by itself (independent review of 2.9.0: one curious click, or
+     * a mail scanner that runs scripts, must not approve a change).
+     */
+    public void sendEmailChangeApproval(String to, String username, String newAddress, String secret) {
+        mailer.send(new Mail(to, "Approve the change of your Brief! email address",
+                "Hello " + username + ",\n\n"
+                        + "Someone signed in to your Brief! account asked to change its email address to " + newAddress + ".\n\n"
+                        + "Open this link to approve it, or to say it was not you:\n\n"
+                        + publicUrl + "/?approve=" + secret + "\n\n"
+                        + "If you approve, we send a link to " + newAddress + " to finish. The link works once, for 24 hours. "
+                        + "Until the change is finished, this address stays on the account.\n\n"
+                        + "If it was not you, nothing changes unless you approve. Someone may know your password: choose "
+                        + "\"This wasn't me\" on the page, then change your password in Your account at " + publicUrl
+                        + ", or use \"Forgot password?\" with this address.\n"));
+    }
+
+    /** 2.9, step 2: the link that confirms the new address, sent once the current address has approved. */
+    public void sendEmailChange(String to, String username, String secret) {
+        mailer.send(new Mail(to, "Confirm your new email address for Brief!",
+                "Hello " + username + ",\n\n"
+                        + "You asked to use this address for your Brief! account, and approved it from your current address. "
+                        + "To finish, open this link:\n\n"
+                        + publicUrl + "/?verify=" + secret + "\n\n"
+                        + "The link works once, for 24 hours. Until you open it, your account keeps its current address.\n\n"
+                        + "If you did not ask for this, ignore this message: nothing changes.\n"));
+    }
+
+    /** 2.9: tells the old address that the change is done (it approved it; this closes the loop). */
+    public void sendEmailChanged(String to, String username, String newAddress) {
+        mailer.send(new Mail(to, "Your Brief! email address was changed",
+                "Hello " + username + ",\n\n"
+                        + "Your Brief! account now uses " + masked(newAddress) + " instead of this address. "
+                        + "Password links and notices go there from now on.\n\n"
+                        + "If that was not you, write to support@briefmessage.net.\n"));
+    }
+
+    /** 2.9: tells the member that the password was changed while signed in. */
+    public void sendPasswordChanged(String to, String username) {
+        mailer.send(new Mail(to, "Your Brief! password was changed",
+                "Hello " + username + ",\n\n"
+                        + "The password of your Brief! account was just changed, and every other device was signed out.\n\n"
+                        + "If that was you, there is nothing to do.\n\n"
+                        + "If it was not you, use \"Forgot password?\" at " + publicUrl + " to choose a new password now: "
+                        + "it signs out everyone who is using the account.\n"));
+    }
+
+    /** "jane@example.com" becomes "j***@example.com". */
+    static String masked(String address) {
+        int at = address == null ? -1 : address.indexOf('@');
+        if (at < 1) {
+            return "a new address";
+        }
+        return address.charAt(0) + "***" + address.substring(at);
+    }
+
     public void sendPasswordReset(String to, String username, String secret) {
         mailer.send(new Mail(to, "Choose a new password for Brief!",
                 "Hello " + username + ",\n\n"

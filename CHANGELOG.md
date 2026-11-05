@@ -1,5 +1,123 @@
 # Changelog
 
+## 2.9.0 - 2026-10-29
+
+**Ready for a team.** One milestone (M3e), as proposed in Roadmap v5: the three things a small team needs
+before it is invited. A member can change their password and a confirmed email address without writing to
+support, and the offer to turn on notifications appears on the board at the moment it means something: the
+first time someone mentions the member.
+
+**Nothing to set in Render.** No new variable; one migration (V7), applied by itself at start-up.
+
+Spring Boot edition:
+
+- **Change the password while signed in**: `POST /password/change` with `current_password` and `new_password`.
+  - The current password is asked (403 if wrong); the new one follows the rule of the mode (400).
+  - Every other device is signed out, as after "Sign out everywhere else", and every token from before 2.8.
+    This device stays signed in: the answer carries its new token in `x-auth-token`.
+  - The confirmed address is told ("Your Brief! password was changed"), with the way back in if it was not you.
+  - Wrong passwords are counted together with sign-ins (five, then a pause), as for deleting an account. Only
+    a wrong password counts: a weak new password after the right current one starts the count again.
+  - A token from before 2.8 names no session to keep: 409, sign in again first.
+- **Change a confirmed email address**: `POST /email/change` with `email` and `password`
+  (migration `V7__pending_email.sql`: `account.pending_email`, `account.pending_email_until`, `account_token.address`).
+  - Two links, each working once for 24 hours: first one to the **current** address (`/?approve=`), which
+    opens a page showing the change with **Approve** and **This wasn't me**; only then one to the **new**
+    address, to finish it. So a change needs the password **and** the current inbox: someone who learned the
+    password cannot move the account to their own address. Opening the approval link does nothing by itself
+    (a curious click, or a mail scanner, approves nothing), and nothing is sent to the new address before the
+    approval. New endpoints for that page: `POST /email/change/approval` (what the link is about),
+    `/email/change/approve` and `/email/change/deny`.
+  - Until it is finished the account keeps its confirmed address, so a typo locks nobody out, and "Forgot
+    password?" keeps going to the confirmed address. Afterwards the old address is told, and every link mailed
+    before stops working (a password link to the old inbox above all). A new password does the same.
+  - Refused: a wrong password (403, counted like a sign-in); an unconfirmed account (400: it corrects its
+    address the 2.4 way); not an address, the same one, or another account's (400); an address whose mail
+    bounced in the last day, the new one or the current one (422); a second request within a minute (429,
+    counted before the address is looked at, so the answers cannot be used to test which addresses are taken).
+  - `POST /email/change/cancel` forgets the change. Changing the password, or setting one through "Forgot
+    password?", cancels it too: the approval mail tells a member who did not ask for the change to do exactly that.
+  - Each link acts only on the address it was made for; a link of a cancelled or replaced request does nothing,
+    and a new request retires the links of the one before.
+    If another account takes the address in the meantime, 400 and nothing changes.
+  - The second link uses `POST /email/verify`, as in 2.4. Its answer is now `{"email_changed": true|false}` (it was
+    empty), so the page can say "your new address".
+  - `GET /me` adds `pending_email`, `pending_email_bounced` and `pending_email_step` (`approve`, then `confirm`).
+  - A change not finished in 24 hours is no longer shown, and is cleared (with the address in its links) within
+    the hour after (the next time someone uses the board) by one targeted statement. Reading an account never writes it.
+- `GET /health` reports `account_changes: "on"`, so the web app shows the new cards only to a server that has them.
+
+Web app:
+
+- **Your account**: an **Email address** card (for a confirmed address: the new one, the password, "Send
+  confirmation link"; then "approve it at your current address", "Approved: open the link at the new address",
+  "I've opened it", "Cancel the change") and a **Password** card
+  (current, new, new again; the rule is said before anything is sent).
+- **The notifications offer on the board**: once the member has been mentioned, a small card on Everyone offers
+  to turn notifications on, with "Not now". It appears once per member in each browser; turning notifications on
+  anywhere on that browser answers it too. It shows only where notifications are simply off (not blocked, not
+  without "Stay signed in", not on an iPhone tab: Your account explains those).
+- **The approval page** (`/?approve=`): who asked, from which address to which, **Approve** or **This wasn't me**
+  (which cancels the change and says to change the password). Signed in or not: the link is the proof.
+  Opening the second link: "Your new email address is confirmed. Brief! uses it from now on."
+- Help: three FAQ entries (change the password, change the address, a mail about a change you did not ask for)
+  and a line in Getting started. Privacy: a row for the pending address (kept 24 hours at most), the notices,
+  "Your choices".
+
+Web app files: `index-B45prbi1.js` and `index-BztcBf5A.css` replace `index-DHGFgW9f.js` and `index-BMrsFfYN.css`.
+
+### Before you deploy
+
+Nothing to do in Render or Resend. Push; the log must show
+`Migrating schema "public" to version "7 - pending email"` and `Starting BriefApplication v2.9.0`.
+
+**Going back to 2.8 after 2.9 has run** is safe: 2.8 ignores the new columns and the "approve" and "change"
+links (an approval page does not exist in 2.8, and a "change" link is refused). A change of address waiting at
+that moment is simply never finished.
+
+### Independent review
+
+Three separate reviews of the finished code, each by a reviewer who had not written it; each round fixed
+before the next. The way a confirmed address is changed was redesigned twice on their findings.
+
+- **High (first review):** reading an account (`GET /me`) could write an old copy of it back and undo a password
+  or address changed a moment before; now reading never writes, and expired changes are cleared by one targeted
+  statement. **High:** someone who learned the password could move the account to their own inbox, opening the
+  link there. A first fix (an undo link mailed to the old address) did not hold up in the second review: after an
+  undo the password was still known, and a password link sent before still worked; it also let an old inbox take
+  an account back for a week after an honest move. It was replaced by **approval from the current inbox first**.
+- **High (third review):** one click on the approval mail, or a mail scanner opening it, approved the change; now a
+  page asks, and only a button acts. **High:** a password link mailed to the old inbox still worked for an hour
+  after the change; now a finished change, or a new password, retires every link mailed before.
+- **Medium:** a link could finish a request it was not made for (two requests at the same instant; or an earlier,
+  approved request for the same address); a link now acts only on its own address, and a new request retires the
+  links of the one before. "Your account" could show the wrong step; fixed with that.
+- **Low:** addresses could be tested for "taken" without a limit (the minute is now counted first); the Privacy
+  notice promised more than the code did (expired addresses, the address left in a cancelled change's links,
+  a bounce report on deletion); messages after a refused link pointed the wrong way; comments described a design
+  that no longer existed.
+
+Known and kept: if two tabs of one browser share a session, one of them may be signed out when the other changes
+the password at the very instant it polls (as with "Sign out everywhere else" in 2.8; it signs in again).
+
+Checked and fine, among others: a link refused after it was claimed is rolled back with the request; the
+password is checked before every other answer, and only a wrong one is counted; two accounts racing for one
+address (the unique column decides); the `@Modifying` statements run in their own transaction from a read.
+
+### Verification
+
+- 471 tests, all passing on H2 and on PostgreSQL 16 (428 in 2.8). New: `AccountChangesTest` (unit) and
+  `AccountSelfServiceTest` (end to end), which also run the two clean-up statements against each database.
+- Deliberate bugs: 64, each breaking one rule of 2.9 (the approval skipped, a link acting on another address, a
+  password link left working after a change, the minute counted too late, ...). The tests caught 63; the 64th
+  (accepting the current address as the new one) changes nothing, because the next check refuses it too.
+- Browser checks, 36: the offer on the board after a first mention ("Not now" remembered; turned on from an
+  Android-sized phone); the approval page (shows the change, sends nothing until Approve; "This wasn't me" drops
+  the change); the second link; Cancel; the password card (rule, mismatch, wrong current password, this device
+  kept, the phone signed out, the notice); Your account at phone width; Help and Privacy. The 2.8 and 2.7.1
+  browser checks pass again.
+- Migration from a database made by 2.3.0 straight to version 7, on PostgreSQL.
+
 ## 2.8.0 - 2026-10-27
 
 **Brief! reaches you.** One milestone, as agreed: a mention now reaches a member's phone or computer even

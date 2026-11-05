@@ -2,7 +2,9 @@ package net.onetechly.brief.repository;
 
 import net.onetechly.brief.entity.Account;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
@@ -44,4 +46,15 @@ public interface AccountRepository extends JpaRepository<Account, Integer> {
      */
     @Query("select a from Account a where locate(lower(a.username), lower(:text)) > 0")
     List<Account> findByUsernameContainedIn(@Param("text") String text);
+
+    /**
+     * 2.9: forgets every pending address whose link has expired, in one statement that touches
+     * only these two columns. (Saving a whole Account read earlier would write back its other
+     * fields as they were then: a password or an address changed in the meantime would be undone.
+     * The independent review of 2.9.0 found that in the first version.)
+     */
+    @Transactional
+    @Modifying
+    @Query("update Account a set a.pendingEmail = null, a.pendingEmailUntil = null where a.pendingEmailUntil < :now")
+    int clearExpiredPendingEmails(@Param("now") Long now);
 }

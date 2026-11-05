@@ -32,10 +32,11 @@ const PLAIN_SERVER: ServerInfo = {
   board: "open",
   sessions: false,
   push: false,
+  accountChanges: false,
 };
 
 /** Says what is wrong with a new password, or null if it meets the server's rule. Mirrors PasswordPolicy.java. */
-function passwordProblem(password: string, username: string, policy: PasswordPolicy): string | null {
+export function passwordProblem(password: string, username: string, policy: PasswordPolicy): string | null {
   if (policy === "basic") return password.length < 4 ? "Use a password of at least 4 characters." : null;
   if (password.length < 8) return "Use a password of at least 8 characters.";
   if (!/\p{L}/u.test(password) || !/\p{Nd}/u.test(password)) return "Use at least one letter and one number in the password.";

@@ -5,8 +5,13 @@ import type { Session } from "../types";
 
 interface Props {
   session: Session;
-  /** "card": the full card in Your account. "prompt": one line above the mentions, shown only while off. */
-  variant: "card" | "prompt";
+  /**
+   * "card": the full card in Your account. "prompt": one line above the mentions, shown only while off.
+   * "offer" (2.9): a small card on the board, after the member's first mention, with "Not now".
+   */
+  variant: "card" | "prompt" | "offer";
+  /** "offer" only: the member answered it (turned notifications on, or "Not now"); the parent stops showing it. */
+  onAnswered?: () => void;
   /** The state changed (the app stops its own in-page alerts while notifications are on). */
   onChange?: (state: PushState) => void;
   /** The session ended (401) while the page was open. */
@@ -17,7 +22,7 @@ interface Props {
  * Notifications for mentions on this device (2.8). See lib/push.ts for what happens underneath.
  * Shown only when the server has notifications on (ServerInfo.push); the parent decides that.
  */
-export function NotificationsCard({ session, variant, onChange, onSessionEnded }: Props) {
+export function NotificationsCard({ session, variant, onChange, onSessionEnded, onAnswered }: Props) {
   const [state, setState] = useState<PushState | null>(null); // null while it is being found out
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ text: string; tone: "good" | "bad" | "info" } | null>(null);
@@ -101,6 +106,44 @@ export function NotificationsCard({ session, variant, onChange, onSessionEnded }
   }
 
   if (state === null) return null;
+
+  if (variant === "offer") {
+    // Only while notifications are simply off here. Blocked, needing "Stay signed in", or not
+    // possible in this browser: the board is not the place to explain that; Your account does.
+    // Once turned on the card says so, and stays until the member closes it or leaves the board.
+    if (state !== "off" && !(state === "on" && note?.tone === "good")) return null;
+    return (
+      <div className="card offer" role="region" aria-label="Notifications offer">
+        {state === "on" ? (
+          <p>
+            Notifications are on for this device.{" "}
+            <button type="button" className="link" onClick={() => onAnswered?.()}>
+              Close
+            </button>
+          </p>
+        ) : (
+          <>
+            <p>
+              <strong>Someone mentioned you.</strong> Get a notification on this device next time, even when Brief! is closed?
+            </p>
+            <p className="banner-actions">
+              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void turnOn()}>
+                {busy ? "Turning on…" : "Turn on notifications"}
+              </button>
+              <button type="button" className="link" disabled={busy} onClick={() => onAnswered?.()}>
+                Not now
+              </button>
+            </p>
+            {note && (
+              <p className="field-note" data-tone={note.tone} role="status">
+                {note.text}
+              </p>
+            )}
+          </>
+        )}
+      </div>
+    );
+  }
 
   if (variant === "prompt") {
     // Above the mentions: only an offer while it makes sense. "On" and "blocked" are dealt with in Your account.

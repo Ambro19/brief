@@ -164,6 +164,16 @@ Read-time search versus write-time index:
 | Work after the commit | `PushNotifications.mentioned` | `TransactionSynchronization.afterCommit`: a post that fails to save alerts nobody |
 | Cascades that follow the user's intent | V6 foreign keys | Deleting a session deletes its push subscription: a device that was signed out receives nothing |
 
+## Added in 2.9 (Spring Boot edition only)
+
+| Feature | Where | The idea |
+|---|---|---|
+| Changing a confirmed address safely | `AccountEmailService.requestEmailChange`, V7 | The current inbox approves, then the new inbox proves itself: a stolen password alone cannot move an account, and the account never has an unproven address |
+| One link, three purposes | `AccountEmailService.verify` | `/?verify=` confirms a first address, approves a change or finishes it; the token's purpose decides, and each link acts only on the address it was made for |
+| Re-authentication | `POST /password/change`, `POST /email/change` | A stolen session is not enough to take the account over: the password is asked again, and wrong ones count like failed sign-ins |
+| Counting only real failures | `AccountEmailController.withPasswordAttempt` | The password is checked first, so any other refusal proves it was right and starts the count again |
+| Data that expires by itself | `AccountEmailService.profileOf` | A pending address with no usable link is cleared the next time the account is read: no scheduler needed for a 24-hour promise |
+
 ## What the Spring edition does not have yet
 
 - springdoc-openapi to generate the API description from the code

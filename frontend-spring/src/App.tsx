@@ -3,6 +3,7 @@ import { ApiError, NetworkError, api } from "./api";
 import { AuthPanel } from "./components/AuthPanel";
 import { Composer } from "./components/Composer";
 import { AccountPanel } from "./components/AccountPanel";
+import { ApprovalPanel } from "./components/ApprovalPanel";
 import { EmailStatus } from "./components/EmailStatus";
 import { InvitePanel } from "./components/InvitePanel";
 import type { OpenInvitation } from "./components/AuthPanel";
@@ -12,7 +13,16 @@ import { NotificationsCard } from "./components/NotificationsCard";
 import { type PushState, forgetPushOnThisDevice, pushState } from "./lib/push";
 import { takeMailedLink } from "./lib/links";
 import { mentionsName } from "./lib/richText";
-import { SESSION_KEY, loadSeenMentionId, loadSession, replaceStoredToken, saveSeenMentionId, saveSession } from "./lib/session";
+import {
+  SESSION_KEY,
+  loadSeenMentionId,
+  loadSession,
+  pushOfferAnswered,
+  replaceStoredToken,
+  saveSeenMentionId,
+  savePushOfferAnswered,
+  saveSession,
+} from "./lib/session";
 import type { Message, MessagePage, Profile, PublicAccount, ServerInfo, Session } from "./types";
 
 /** Which list of posts is on screen. Kept in the URL hash so a view can be linked and reloaded. */
@@ -89,11 +99,12 @@ const onOwnMachine = /^(localhost$|127\.|10\.|192\.168\.)/.test(window.location.
 const mailedLink = takeMailedLink();
 
 /** The one request that uses a confirmation link. Kept here so that it, too, is made exactly once. */
-let confirming: Promise<"confirmed" | "refused" | "unreachable"> | null = null;
+let confirming: Promise<"confirmed" | "changed" | "refused" | "unreachable"> | null = null;
 
-function confirmAddress(secret: string): Promise<"confirmed" | "refused" | "unreachable"> {
+function confirmAddress(secret: string): Promise<"confirmed" | "changed" | "refused" | "unreachable"> {
   confirming ??= api.verifyEmail(secret).then(
-    () => "confirmed" as const,
+    // 2.9: "changed", the link at a new address finished a change of address.
+    (done) => (done === "first" ? ("confirmed" as const) : done),
     (problem) => (problem instanceof NetworkError ? ("unreachable" as const) : ("refused" as const)),
   );
   return confirming;
@@ -112,6 +123,8 @@ export default function App() {
   /** The secret of a password link the page was opened with, until it is used or put aside. */
   const [resetSecret, setResetSecret] = useState<string | null>(mailedLink?.kind === "reset" ? mailedLink.secret : null);
   const [pageNotice, setPageNotice] = useState<PageNotice | null>(null);
+  /** 2.9: the secret of an approval link the page was opened with, until its panel is closed. */
+  const [approveSecret, setApproveSecret] = useState<string | null>(mailedLink?.kind === "approve" ? mailedLink.secret : null);
   /** 2.7: counts up on Refresh and on every poll, so "Invite people" re-reads its list (a bounce arrives seconds after sending). */
   const [inviteTick, setInviteTick] = useState(0);
   /** An invitation link this page was opened with, once the server has said it still works (2.5). */
@@ -134,6 +147,8 @@ export default function App() {
    */
   const [pushHere, setPushHere] = useState<PushState | null>(null);
   const pushOnHere = useRef(false);
+  /** 2.9: the notifications offer on the board may still be shown to this member in this browser. */
+  const [pushOfferOpen, setPushOfferOpen] = useState(false);
   const notePushState = useCallback((state: PushState) => {
     setPushHere(state);
     pushOnHere.current = state === "on";
@@ -355,6 +370,20 @@ export default function App() {
     let stillHere = true;
     void confirmAddress(mailedLink.secret).then((outcome) => {
       if (!stillHere) return;
+      if (outcome === "changed") {
+        // 2.9: the account already could post; only its address changed. Nothing else to say.
+        setPageNotice({ text: "Your new email address is confirmed. Brief! uses it from now on.", tone: "good" });
+        if (currentMember.current !== null)
+          void (async () => {
+            try {
+              if (serverKnown.current === null) await loadServer(); // as below: the account is read once the server is known
+            } catch {
+              /* the status line reports an unreachable server */
+            }
+            await latestLoadProfile.current(); // Your account then shows the new address
+          })();
+        return;
+      }
       if (outcome === "confirmed") {
         if (currentMember.current === null) {
           setPageNotice({
@@ -387,7 +416,7 @@ export default function App() {
         })();
       } else if (outcome === "refused") {
         const refused = {
-          text: "That confirmation link has expired or was already used. Sign in to have a new one sent.",
+          text: "That link has expired or was already used. Sign in: the page then says what to do next.",
           tone: "bad" as const,
         };
         if (currentMember.current === null) {
@@ -405,7 +434,13 @@ export default function App() {
           const mine = await latestLoadProfile.current();
           if (!stillHere) return;
           setPageNotice(
-            mine !== null && mine.email_verified
+            mine !== null && mine.email_verified && mine.pending_email
+              ? {
+                  // 2.9: the link of a change of address that was cancelled, replaced or has expired.
+                  text: `That link no longer works. Your account still uses ${mine.email}; to change it, start again in Your account.`,
+                  tone: "bad",
+                }
+              : mine !== null && mine.email_verified
               ? {
                   text: "That link was already used. The address of the account signed in here is confirmed: there is nothing more to do.",
                   tone: "good",
@@ -471,7 +506,13 @@ export default function App() {
     newestMentionId.current = null;
     setMentionFeed(EMPTY_FEED);
     setSeenMentionId(myId === null ? 0 : loadSeenMentionId(myId));
+    setPushOfferOpen(myId !== null && !pushOfferAnswered(myId));
   }, [myId]);
+
+  // 2.9: notifications turned on (here or in Your account) answer the offer on the board for good.
+  useEffect(() => {
+    if (pushHere === "on" && myId !== null) savePushOfferAnswered(myId);
+  }, [pushHere, myId]);
 
   // What a mailed link did was said to whoever was looking then. After signing in or out it is taken down.
   const noticeWasFor = useRef(myId);
@@ -856,6 +897,8 @@ export default function App() {
           </p>
         )}
 
+        {approveSecret && <ApprovalPanel secret={approveSecret} onClose={() => setApproveSecret(null)} />}
+
         {session && panel === "invite" ? (
           <InvitePanel session={session} refreshKey={inviteTick} onSessionEnded={() => endSession("Your session ended. Sign in again.")} />
         ) : session && panel === "account" ? (
@@ -870,6 +913,8 @@ export default function App() {
             server={server}
             onTokenRenewed={tokenRenewed}
             onPushChange={notePushState}
+            onProfile={setProfile}
+            onReload={loadProfile}
           />
         ) : (
           <>
@@ -889,6 +934,25 @@ export default function App() {
               postingBlocked === null && <Composer username={session.username} onPost={post} blocked={postingBlocked} />
             ) : closedToMe || server === null ? null : (
               <p className="signin-nudge">Reading is open to everyone. Sign in to post.</p>
+            )}
+
+            {/*
+              2.9: the offer at the right moment. Once the member has been mentioned, on the board
+              itself, and once: "Not now" (or turning them on) is remembered in this browser.
+              The card shows nothing unless notifications are simply off on this device.
+            */}
+            {view.kind === "all" && session && server?.push && pushOfferOpen && mentions.length > 0 && (
+              <NotificationsCard
+                key={`offer-${session.token}`}
+                session={session}
+                variant="offer"
+                onChange={notePushState}
+                onSessionEnded={() => endSession("Your session ended. Sign in again.")}
+                onAnswered={() => {
+                  savePushOfferAnswered(session.account_id);
+                  setPushOfferOpen(false);
+                }}
+              />
             )}
 
             {/* 2.8: notifications that arrive with Brief! closed, where the server and the browser offer them. */}

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ApiError, NetworkError, api } from "../api";
 import type { PushState } from "../lib/push";
 import type { Profile, ServerInfo, Session } from "../types";
+import { EmailAddressCard, PasswordCard } from "./AccountChanges";
 import { NotificationsCard } from "./NotificationsCard";
 import { SessionsCard } from "./SessionsCard";
 
@@ -19,16 +20,31 @@ interface Props {
   onTokenRenewed: (token: string) => void;
   /** Notifications on this device were turned on or off (2.8). */
   onPushChange: (state: PushState) => void;
+  /** 2.9: the server answered with the account as it is now (a change of address asked for or cancelled). */
+  onProfile: (profile: Profile) => void;
+  /** 2.9: reads the account again. */
+  onReload: () => Promise<Profile | null>;
 }
 
 /**
  * "Your account" (2.5): what Brief! holds about the member, and the way to delete it. Since 2.8
- * also notifications on this device, and where the member is signed in.
+ * also notifications on this device, and where the member is signed in. Since 2.9 the password
+ * and a confirmed address can be changed here.
  *
  * Deleting asks for the password again, and for a tick that says what will happen, because it
  * cannot be undone: the account and every post it wrote are gone.
  */
-export function AccountPanel({ session, profile, onDeleted, onSessionEnded, server, onTokenRenewed, onPushChange }: Props) {
+export function AccountPanel({
+  session,
+  profile,
+  onDeleted,
+  onSessionEnded,
+  server,
+  onTokenRenewed,
+  onPushChange,
+  onProfile,
+  onReload,
+}: Props) {
   const [password, setPassword] = useState("");
   const [understood, setUnderstood] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -62,6 +78,12 @@ export function AccountPanel({ session, profile, onDeleted, onSessionEnded, serv
     <section className="account-panel" aria-label="Your account">
       {server?.push && <NotificationsCard session={session} variant="card" onChange={onPushChange} onSessionEnded={onSessionEnded} />}
       {server?.sessions && <SessionsCard session={session} onTokenRenewed={onTokenRenewed} onSessionEnded={onSessionEnded} />}
+      {server?.accountChanges && profile?.email_verified && (
+        <EmailAddressCard session={session} profile={profile} onProfile={onProfile} onReload={onReload} onSessionEnded={onSessionEnded} />
+      )}
+      {server?.accountChanges && (
+        <PasswordCard session={session} server={server} onTokenRenewed={onTokenRenewed} onSessionEnded={onSessionEnded} />
+      )}
 
       <div className="card">
         <h2 className="card-title">What Brief! keeps about you</h2>
@@ -74,6 +96,7 @@ export function AccountPanel({ session, profile, onDeleted, onSessionEnded, serv
               <dd>
                 {profile.email ?? "none yet"}
                 {profile.email && (profile.email_verified ? ", confirmed" : ", not confirmed yet")}. Only you see it.
+                {profile.pending_email && ` While a change waits for its link: ${profile.pending_email}, for 24 hours at most.`}
               </dd>
             </>
           )}

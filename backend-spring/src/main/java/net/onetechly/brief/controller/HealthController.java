@@ -50,6 +50,7 @@ public class HealthController {
         body.put("board", board.name());
         body.put("sessions", "kept");
         body.put("push", push.isOn() ? "on" : "off");
+        body.put("account_changes", "on"); // 2.9: password and confirmed address can be changed while signed in
         return body;
     }
 }

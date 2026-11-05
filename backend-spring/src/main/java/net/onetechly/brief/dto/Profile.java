@@ -9,7 +9,10 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  * can_post is false while an address has been given and not yet confirmed. is_owner (2.5) is
  * true for the member who runs the board and can invite people (see BoardOwner). email_bounced
  * (2.7) is true while mail to the address is known to bounce (see EmailBounces): the web app
- * then asks for a different address in place of "Check your email".
+ * then asks for a different address in place of "Check your email". pending_email (2.9) is a new
+ * address waiting to be confirmed while email stays the confirmed one; pending_email_bounced says
+ * that mail to it could not be delivered; pending_email_step says which link the change waits for:
+ * "approve" (sent to the current address) or "confirm" (sent to the new one).
  */
 public record Profile(
         @JsonProperty("account_id") Integer accountId,
@@ -18,5 +21,14 @@ public record Profile(
         @JsonProperty("email_verified") boolean emailVerified,
         @JsonProperty("can_post") boolean canPost,
         @JsonProperty("is_owner") boolean isOwner,
-        @JsonProperty("email_bounced") boolean emailBounced) {
+        @JsonProperty("email_bounced") boolean emailBounced,
+        @JsonProperty("pending_email") String pendingEmail,
+        @JsonProperty("pending_email_bounced") boolean pendingEmailBounced,
+        @JsonProperty("pending_email_step") String pendingEmailStep) {
+
+    /** A profile with no change of address under way (the shape of 2.4 to 2.8). */
+    public Profile(Integer accountId, String username, String email, boolean emailVerified, boolean canPost,
+                   boolean isOwner, boolean emailBounced) {
+        this(accountId, username, email, emailVerified, canPost, isOwner, emailBounced, null, false, null);
+    }
 }
