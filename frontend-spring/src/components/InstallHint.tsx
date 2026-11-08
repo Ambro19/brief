@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { isSamsungInternetOnAndroid, openInChromeLink } from "../lib/browser";
 import { isInstalledApp } from "../lib/session";
 
 /**
@@ -22,6 +23,10 @@ function isIphoneOrIpad(): boolean {
  *   Chrome, Edge, Android: the browser announces "this can be installed"; a button then opens
  *                          the browser's own install dialog.
  *   iPhone and iPad:       Safari has no such dialog, so the two taps are spelled out.
+ *   Samsung Internet:      (2.9.1) its installer is blocked by Play Protect on recent Android, so
+ *                          it is not offered (index.html gives Samsung Internet no manifest);
+ *                          on Android the hint opens Brief! in Chrome instead, which installs it
+ *                          cleanly. Also in a copy installed from Samsung Internet before 2.9.1.
  *   Already installed, or a browser that cannot install: nothing is shown.
  *
  * Installing needs https:// (or localhost). On a plain http:// address the browser never
@@ -47,6 +52,20 @@ export function InstallHint() {
       window.removeEventListener("appinstalled", onInstalled);
     };
   }, []);
+
+  // First, and even in an installed copy: Samsung Internet's installer builds the package Play
+  // Protect blocks. A member who installed Brief! from it before is told how to get Chrome's.
+  if (isSamsungInternetOnAndroid() && window.isSecureContext) {
+    return (
+      <p className="install">
+        {installed ? "For an app that stays up to date, install Brief! from Chrome: " : "To install Brief! on this phone, "}
+        <a className="link" href={openInChromeLink()}>
+          open it in Chrome
+        </a>
+        , sign in there, then choose Install. (Samsung Internet's installer is blocked by Play Protect on recent Android.)
+      </p>
+    );
+  }
 
   if (installed) return null;
 

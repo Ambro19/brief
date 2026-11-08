@@ -1,5 +1,70 @@
 # Changelog
 
+## 2.9.1 - 2026-11-07
+
+**Installing on Samsung phones.** A fix release, prompted by the first link sent to a friend. Opening
+briefmessage.net on a Samsung phone and installing Brief! showed Google Play Protect's "Unsafe app blocked:
+This app was built for an older version of Android and doesn't include the latest privacy protections."
+
+**The cause is Samsung Internet, not Brief!.** When Samsung Internet (the browser Samsung phones open links in)
+installs a web app, it has an Android package built for it on Samsung's side, and that package targets an old
+Android version. On Android 14 and later Play Protect blocks such packages. The same web app installs cleanly
+from Chrome, whose packages are built by Google. The problem has been reported to Samsung and is not
+fixed yet; other web-app makers send Samsung Internet users to Chrome too. A site cannot change Samsung's package, so
+Brief! now stops Samsung Internet from offering it.
+
+Web app:
+
+- **Samsung Internet no longer sees the web app manifest** (`index.html`): a small script in the page adds
+  `<link rel="manifest">` for every browser except Samsung Internet. Without a manifest, Samsung Internet offers
+  no app install (no button in its address bar, no "Install Brief!" in the sidebar), so the blocked package is never
+  built; its menu's "Add page to > Home screen" still adds a plain shortcut. Chrome, Edge, Firefox and Safari get
+  the manifest exactly as before.
+- **The sidebar points to Chrome** in Samsung Internet on Android: "To install Brief! on this phone, open it in Chrome,
+  sign in there, then choose Install." The link opens Brief! in Chrome (or, without Chrome, Chrome's page in the
+  Play Store). Chrome keeps its own sign-in, hence "sign in there". A copy installed from Samsung Internet before
+  2.9.1 keeps working, and shows the same tip ("For an app that stays up to date, install Brief! from Chrome").
+- Help, FAQ: "My Samsung phone says Unsafe app blocked": what it means, that nothing was installed, and to use Chrome;
+  "Can I use Brief! on my phone?" now says to install from Chrome on a Samsung phone.
+- Using Brief! in Samsung Internet as a web page is unchanged: reading, posting, notifications.
+
+No server change: the Java code, the database and the API are the same as 2.9.0 (only the version number
+moves). Web app files: `index-68H33ZeH.js` replaces `index-B45prbi1.js`; the stylesheet is unchanged.
+
+### Before you deploy
+
+Nothing to set in Render. No migration. After pushing, the log shows `Building Brief! - Spring Boot edition 2.9.1`.
+
+### Independent review
+
+One review of the finished change by a reviewer who had not written it. Nothing high. Confirmed: the script
+runs while the page is read, before anything that looks for a manifest, so Chrome, Edge, Firefox and Safari see it
+as before; no Content-Security-Policy blocks it (none is set by Brief!; worth a glance at Cloudflare's rules); the
+built page carries it unchanged; notifications in Samsung Internet need no manifest.
+
+- **Medium, fixed:** the older FAQ entry still told Samsung users to choose an Install button they no longer see.
+- **Medium, fixed:** members who installed from Samsung Internet earlier got no pointer to Chrome; that installed
+  copy now shows the tip too.
+- **Low, fixed:** the Chrome link showed in Samsung Internet for Windows, where it cannot work (now Android only);
+  the tip and the FAQ now say to sign in again in Chrome; wording ("no app install").
+- **Low, kept:** the Chrome link opens the board, not the view the member was on (the link format uses "#" for
+  itself); on a very slow first load after the deploy, a phone may show the 2.9.0 page once (the service worker's
+  copy), corrected on the next visit.
+- **To check on a real iPhone once:** Add to Home Screen, open it, turn notifications on. Safari reads a manifest
+  added by script, but this is the one path the checks here cannot reach.
+
+### Verification
+
+- Browser checks, 23, run on the built app as different browsers: Samsung Internet on Android (no manifest, no
+  install offer, the Chrome tip and its link; also as an app installed from it earlier) and on Windows (no manifest,
+  no Android link), Chrome on Android and Chrome on a computer (the manifest read without errors, and Chromium's own
+  check finds nothing that blocks installing), and iPhone (manifest kept, since Add to Home Screen and its
+  notifications need it; the Share tip unchanged). Plus the two FAQ entries.
+- Deliberate bugs: 11, each breaking the fix in a different way (the Samsung test inverted or too narrow, the
+  manifest never added or kept for Samsung too, a wrong manifest address, the tip missing, shown everywhere, missing
+  in an installed copy or shown on Windows, the Chrome link without Chrome or without its fallback). All 11 caught.
+- The 471 server tests: unchanged code; run them as usual before pushing (`mvnw.cmd test` in `backend-spring`).
+
 ## 2.9.0 - 2026-10-29
 
 **Ready for a team.** One milestone (M3e), as proposed in Roadmap v5: the three things a small team needs
