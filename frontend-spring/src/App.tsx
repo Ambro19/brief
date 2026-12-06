@@ -24,6 +24,7 @@ import {
   saveSession,
 } from "./lib/session";
 import type { Message, MessagePage, Profile, PublicAccount, ServerInfo, Session } from "./types";
+import { PanelBusy, type BusyCounter } from "./lib/panelBusy";
 
 /** Which list of posts is on screen. Kept in the URL hash so a view can be linked and reloaded. */
 type View =
@@ -127,6 +128,14 @@ export default function App() {
   const [approveSecret, setApproveSecret] = useState<string | null>(mailedLink?.kind === "approve" ? mailedLink.secret : null);
   /** 2.7: counts up on Refresh and on every poll, so "Invite people" re-reads its list (a bounce arrives seconds after sending). */
   const [inviteTick, setInviteTick] = useState(0);
+  /**
+   * 2.9.2: counts up on Refresh only. The open panel (Invite people, Your account) is keyed on it, so
+   * Refresh starts it afresh like reloading the page: "Invitation sent to ...", a shared link, a
+   * half-typed form are cleared, and its lists are read again. (Polling must not do this.)
+   */
+  const [panelGeneration, setPanelGeneration] = useState(0);
+  /** 2.9.2: how many cards of the open panel are in the middle of an action (see lib/panelBusy.ts). */
+  const panelBusy = useRef<BusyCounter>({ count: 0 });
   /** An invitation link this page was opened with, once the server has said it still works (2.5). */
   const [invitation, setInvitation] = useState<OpenInvitation | null>(null);
   const [view, setView] = useState<View>(() => viewFromHash(window.location.hash));
@@ -641,12 +650,13 @@ export default function App() {
     }
   }
 
-  function endSession(message: string) {
+  function endSession(message: string, deliberate = false) {
     // "Sign out everywhere else" in another tab of this browser gave this session a new token there.
     // This tab's old token is then refused: take the new one instead of signing out (and of wiping
     // the other tab's sign-in and this device's notifications; independent review of 2.8.0).
+    // Not when the member chose Sign out: that must sign out (independent review of 2.9.2).
     const stored = loadSession();
-    if (session && stored && stored.account_id === session.account_id && stored.token !== session.token) {
+    if (!deliberate && session && stored && stored.account_id === session.account_id && stored.token !== session.token) {
       setSession(stored);
       return;
     }
@@ -666,13 +676,17 @@ export default function App() {
 
   async function signOut() {
     if (session) {
+      // The newest token of this session: another tab may have renewed it ("Sign out everywhere else",
+      // a new password), and the old one would be refused, leaving the session alive on the server.
+      const stored = loadSession();
+      const token = stored && stored.account_id === session.account_id ? stored.token : session.token;
       try {
-        await api.logout(session.token);
+        await api.logout(token);
       } catch {
         /* signing out locally is enough */
       }
     }
-    endSession("Signed out");
+    endSession("Signed out", true);
   }
 
   /** Shared handling for a failed write: tells the user what happened and what to do. */
@@ -880,6 +894,9 @@ export default function App() {
                   void loadMentions();
                   void loadProfile();
                   setInviteTick((tick) => tick + 1);
+                  // Not while a card is busy: its answer would land in a card that is gone (review of 2.9.2).
+                  if (panelBusy.current.count === 0) setPanelGeneration((generation) => generation + 1);
+                  setPageNotice(null); // a notice about an earlier action, as a reload would drop it
                 }}
               >
                 Refresh
@@ -900,22 +917,33 @@ export default function App() {
         {approveSecret && <ApprovalPanel secret={approveSecret} onClose={() => setApproveSecret(null)} />}
 
         {session && panel === "invite" ? (
-          <InvitePanel session={session} refreshKey={inviteTick} onSessionEnded={() => endSession("Your session ended. Sign in again.")} />
+          <PanelBusy.Provider value={panelBusy.current}>
+            <InvitePanel
+              key={`invite-${panelGeneration}`}
+              session={session}
+              refreshKey={inviteTick}
+              onSessionEnded={() => endSession("Your session ended. Sign in again.")}
+            />
+          </PanelBusy.Provider>
         ) : session && panel === "account" ? (
-          <AccountPanel
-            session={session}
-            profile={profile}
-            onDeleted={() => {
-              go({ kind: "all" });
-              endSession("Your account and your posts were deleted.");
-            }}
-            onSessionEnded={() => endSession("Your session ended. Sign in again.")}
-            server={server}
-            onTokenRenewed={tokenRenewed}
-            onPushChange={notePushState}
-            onProfile={setProfile}
-            onReload={loadProfile}
-          />
+          <PanelBusy.Provider value={panelBusy.current}>
+            <AccountPanel
+              key={`account-${panelGeneration}`}
+              onSignOut={() => void signOut()}
+              session={session}
+              profile={profile}
+              onDeleted={() => {
+                go({ kind: "all" });
+                endSession("Your account and your posts were deleted.");
+              }}
+              onSessionEnded={() => endSession("Your session ended. Sign in again.")}
+              server={server}
+              onTokenRenewed={tokenRenewed}
+              onPushChange={notePushState}
+              onProfile={setProfile}
+              onReload={loadProfile}
+            />
+          </PanelBusy.Provider>
         ) : (
           <>
             {session && profile && (

@@ -3,6 +3,7 @@ import { ApiError, NetworkError, api } from "../api";
 import { looksLikeEmail } from "../lib/links";
 import { relativeTime } from "../lib/time";
 import type { InvitationView, Session } from "../types";
+import { useReportBusy } from "../lib/panelBusy";
 
 interface Props {
   session: Session;
@@ -37,6 +38,7 @@ const WITHDRAWABLE: ReadonlyArray<InvitationView["status"]> = ["pending", "bounc
 export function InvitePanel({ session, refreshKey = 0, onSessionEnded }: Props) {
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
+  useReportBusy(busy); // 2.9.2: Refresh leaves the panel alone while this is busy
   const [note, setNote] = useState<{
     text: string;
     tone: "good" | "bad";

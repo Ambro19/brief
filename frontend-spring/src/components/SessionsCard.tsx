@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ApiError, NetworkError, api } from "../api";
 import { relativeTime } from "../lib/time";
 import type { Session, SignedInSession } from "../types";
+import { useReportBusy } from "../lib/panelBusy";
 
 interface Props {
   session: Session;
@@ -9,6 +10,11 @@ interface Props {
   onTokenRenewed: (token: string) => void;
   /** The session ended (401) while the page was open. */
   onSessionEnded: () => void;
+  /**
+   * 2.9.2: signs this device out. Before, the only "Sign out" in this list sat under the OTHER
+   * devices, so a member who wanted to sign the phone out signed the laptop out instead (first pilot).
+   */
+  onSignOutHere?: () => void;
 }
 
 /** "Until 3 Nov" style: the day a long session ends if it is not used again. */
@@ -23,9 +29,10 @@ function day(epochSeconds: number): string {
  * Signing a device out also stops its notifications. A lost phone can be signed out from here,
  * and a password changed through "Forgot password?" signs out every device at once.
  */
-export function SessionsCard({ session, onTokenRenewed, onSessionEnded }: Props) {
+export function SessionsCard({ session, onTokenRenewed, onSessionEnded, onSignOutHere }: Props) {
   const [list, setList] = useState<SignedInSession[] | null>(null);
   const [busy, setBusy] = useState(false);
+  useReportBusy(busy); // 2.9.2: Refresh leaves the panel alone while this is busy
   const [note, setNote] = useState<{ text: string; tone: "good" | "bad" } | null>(null);
 
   const failed = useCallback(
@@ -106,10 +113,19 @@ export function SessionsCard({ session, onTokenRenewed, onSessionEnded }: Props)
                 {" · "}
                 {item.stay ? `stays signed in until ${day(item.expires_at)}` : "for this visit"}
               </span>
-              {!item.current && (
+              {!item.current ? (
+                // Names the device: "Sign out" alone read as "sign me out" (2.9.2). Two devices with the
+                // same name ("Chrome on Windows" at home and at work) are told apart by when each was used.
                 <button type="button" className="link" disabled={busy} onClick={() => void signOutOne(item)}>
-                  Sign out
+                  Sign out {item.device}
+                  {list.filter((other) => other.device === item.device).length > 1 && ` (used ${relativeTime(item.last_used_at)})`}
                 </button>
+              ) : (
+                onSignOutHere && (
+                  <button type="button" className="link" disabled={busy} onClick={onSignOutHere}>
+                    Sign out of this device
+                  </button>
+                )
               )}
             </li>
           ))}

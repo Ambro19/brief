@@ -1,5 +1,57 @@
 # Changelog
 
+## 2.9.2 - 2026-12-02
+
+**From the first pilot.** Three outside members joined by invitation (Tyma, Carter29, evanbohn), and the
+board owner's own use turned up three things to fix. All in the web app; the server is unchanged.
+
+- **Refresh starts the open page afresh.** On Invite people, Refresh read the list again but left
+  "Invitation sent to ...", the link just shared and the typed address on screen, so the next invitation
+  started from a cluttered card. Now Refresh clears them, as reloading the page would, and reads every list
+  again; it also clears an earlier page notice. The same on Your account (a half-typed form is cleared).
+  The automatic re-read every 15 seconds still leaves everything as it is.
+- **Signing a device out says which device.** In "Where you're signed in", the only "Sign out" sat under the
+  *other* devices. On the phone, the owner tapped it to sign the phone out, and signed the laptop out instead
+  (the server did exactly what the button asked). Now the link reads "Sign out Edge on Windows" (the device's
+  name; two devices with the same name also show when each was used), and the device in hand has its own
+  "Sign out of this device". Help, FAQ: worded the same way.
+- **"New email address" no longer gets the username.** A password manager that fills "Your password" in the
+  Email address card also filled the username into the field above it ("Gilberto"). The card now asks for the
+  password first, after a hidden username field (Chrome's recommended pattern), and the new address after it,
+  where no password manager looks for a username.
+
+Web app files: `index-Dp5FkUzc.js` replaces `index-68H33ZeH.js`; the stylesheet is unchanged. Nothing to set in
+Render, no migration.
+
+### Independent review
+
+One review of the finished change by a reviewer who had not written it. Nothing high; every finding fixed.
+
+- **Medium:** Refresh pressed while a card was still waiting for the server (changing the password, turning
+  notifications on) rebuilt the card, so its answer ("That password isn't right") was never shown. Now, while
+  anything in the panel is busy, Refresh only reads the lists again and leaves the panel as it is.
+- **Medium (older than 2.9.2):** in a tab whose token another tab had renewed ("Sign out everywhere else"),
+  Sign out could take the renewed token over and stay signed in, and told the server with the old token. Now a
+  chosen Sign out always signs out, with the newest token.
+- **Medium:** password-manager extensions skip hidden fields, so the hidden username field alone might not stop
+  the address being filled; hence the new field order.
+- **Low:** two devices with the same name had identical links; they now show when each was used. A Refresh at
+  the instant a new password is set could sign the member out; covered by the busy rule above.
+
+### Verification
+
+- Browser checks, 21, on the built app against a stand-in for the API that records every call: Refresh clears
+  the sent message, the shared link and the typed address and reads the list again, while the 15-second re-read
+  clears nothing; Refresh restarts Your account, but not while "Change password" waits for its answer, which is
+  then shown; the device links name the device, and same-named devices differ; "Sign out Samsung Internet on
+  Android" ends only that session and the laptop stays signed in; "Sign out of this device" goes through /logout,
+  ends no other session, and uses the newest token after another tab renewed it; the field order and the hidden
+  username field are in place.
+- Deliberate bugs: 13, each undoing one part of these fixes. All 13 caught.
+- Not checkable here: real password managers (Edge, Chrome, Safari, extensions). Worth one look on
+  Your account after deploying: "New email address" should stay empty.
+- The server tests: unchanged code; run `mvnw.cmd test` in `backend-spring` as usual (471).
+
 ## 2.9.1 - 2026-11-07
 
 **Installing on Samsung phones.** A fix release, prompted by the first link sent to a friend. Opening

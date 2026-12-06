@@ -5,6 +5,7 @@ import type { Profile, ServerInfo, Session } from "../types";
 import { EmailAddressCard, PasswordCard } from "./AccountChanges";
 import { NotificationsCard } from "./NotificationsCard";
 import { SessionsCard } from "./SessionsCard";
+import { useReportBusy } from "../lib/panelBusy";
 
 interface Props {
   session: Session;
@@ -24,6 +25,8 @@ interface Props {
   onProfile: (profile: Profile) => void;
   /** 2.9: reads the account again. */
   onReload: () => Promise<Profile | null>;
+  /** 2.9.2: signs this device out (as the sidebar's Sign out does). */
+  onSignOut: () => void;
 }
 
 /**
@@ -44,10 +47,12 @@ export function AccountPanel({
   onPushChange,
   onProfile,
   onReload,
+  onSignOut,
 }: Props) {
   const [password, setPassword] = useState("");
   const [understood, setUnderstood] = useState(false);
   const [busy, setBusy] = useState(false);
+  useReportBusy(busy); // 2.9.2: Refresh leaves the panel alone while this is busy
   const [error, setError] = useState<string | null>(null);
   const isOwner = profile?.is_owner === true;
 
@@ -77,7 +82,7 @@ export function AccountPanel({
   return (
     <section className="account-panel" aria-label="Your account">
       {server?.push && <NotificationsCard session={session} variant="card" onChange={onPushChange} onSessionEnded={onSessionEnded} />}
-      {server?.sessions && <SessionsCard session={session} onTokenRenewed={onTokenRenewed} onSessionEnded={onSessionEnded} />}
+      {server?.sessions && <SessionsCard session={session} onTokenRenewed={onTokenRenewed} onSessionEnded={onSessionEnded} onSignOutHere={onSignOut} />}
       {server?.accountChanges && profile?.email_verified && (
         <EmailAddressCard session={session} profile={profile} onProfile={onProfile} onReload={onReload} onSessionEnded={onSessionEnded} />
       )}

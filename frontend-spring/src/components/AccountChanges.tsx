@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ApiError, NetworkError, api } from "../api";
 import type { Profile, ServerInfo, Session } from "../types";
 import { passwordProblem } from "./AuthPanel";
+import { useReportBusy } from "../lib/panelBusy";
 
 /*
  * 2.9 "Ready for a team": the two changes a member makes while signed in, as two cards in
@@ -37,6 +38,7 @@ export function PasswordCard({ session, server, onTokenRenewed, onSessionEnded }
   const [next, setNext] = useState("");
   const [again, setAgain] = useState("");
   const [busy, setBusy] = useState(false);
+  useReportBusy(busy); // 2.9.2: Refresh leaves the panel alone while this is busy
   const [note, setNote] = useState<Note | null>(null);
 
   function edited() {
@@ -150,6 +152,7 @@ export function EmailAddressCard({ session, profile, onProfile, onReload, onSess
   const [address, setAddress] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  useReportBusy(busy); // 2.9.2: Refresh leaves the panel alone while this is busy
   const [note, setNote] = useState<Note | null>(null);
   const pending = profile.pending_email ?? null;
 
@@ -255,6 +258,24 @@ export function EmailAddressCard({ session, profile, onProfile, onReload, onSess
             void requestChange();
           }}
         >
+          {/*
+            2.9.2: a password manager that fills "Your password" also fills a username into the visible
+            field just before it, which was "New email address" (first pilot: it showed "Gilberto"). So
+            the password comes first, after a hidden username field (Chrome's recommended pattern), and
+            the new address after it, where no password manager looks for a username.
+          */}
+          <input type="text" name="username" autoComplete="username" value={session.username} readOnly hidden style={{ display: "none" }} />
+          <label htmlFor="change-email-password">Your password</label>
+          <input
+            id="change-email-password"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(event) => {
+              setPassword(event.target.value);
+              setNote(null);
+            }}
+          />
           <label htmlFor="change-email">New email address</label>
           <input
             id="change-email"
@@ -264,17 +285,6 @@ export function EmailAddressCard({ session, profile, onProfile, onReload, onSess
             value={address}
             onChange={(event) => {
               setAddress(event.target.value);
-              setNote(null);
-            }}
-          />
-          <label htmlFor="change-email-password">Your password</label>
-          <input
-            id="change-email-password"
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(event) => {
-              setPassword(event.target.value);
               setNote(null);
             }}
           />

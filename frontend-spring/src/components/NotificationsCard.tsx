@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ApiError, NetworkError, api } from "../api";
 import { type PushState, isAppleMobile, pushState, turnOffPush, turnOnPush } from "../lib/push";
 import type { Session } from "../types";
+import { useReportBusy } from "../lib/panelBusy";
 
 interface Props {
   session: Session;
@@ -25,6 +26,7 @@ interface Props {
 export function NotificationsCard({ session, variant, onChange, onSessionEnded, onAnswered }: Props) {
   const [state, setState] = useState<PushState | null>(null); // null while it is being found out
   const [busy, setBusy] = useState(false);
+  useReportBusy(busy); // 2.9.2: Refresh leaves the panel alone while this is busy
   const [note, setNote] = useState<{ text: string; tone: "good" | "bad" | "info" } | null>(null);
 
   useEffect(() => {
