@@ -1,5 +1,14 @@
 # Changelog
 
+## Documentation update - 2026-12-05 (no version change)
+
+- **API reference:** the overview now has a "New in 2.9" paragraph (password change, the two-step change of
+  address and its approval endpoints, the new `GET /me` fields, `account_changes` in `GET /health`).
+  `POST /password/change` now says it cancels a pending change of address and retires earlier links.
+  The three copies of `openapi.json` are identical. Every 2.9 endpoint was already documented.
+- **Reports:** `docs/Brief_OTSR_v9_December2026.pdf` (releases 2.9.0-2.9.2 and the start of the pilot) and
+  `docs/Brief_Launch_Roadmap_v6.pdf` (M4 private boards next, then Stripe).
+
 ## 2.9.2 - 2026-12-02
 
 **From the first pilot.** Three outside members joined by invitation (Tyma, Carter29, evanbohn), and the
