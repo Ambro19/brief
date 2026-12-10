@@ -12,6 +12,7 @@ import net.onetechly.brief.entity.AccountSession;
 import net.onetechly.brief.entity.Message;
 import net.onetechly.brief.exception.ForbiddenException;
 import net.onetechly.brief.security.AuthGuard;
+import net.onetechly.brief.security.CurrentBoard;
 import net.onetechly.brief.security.BoardAccess;
 import net.onetechly.brief.security.ClientAddress;
 import net.onetechly.brief.security.JwtService;
@@ -57,12 +58,13 @@ public class AccountController {
     private final AccountDeletionService deletionService;
     private final AuthGuard authGuard;
     private final Sessions sessions;
+    private final CurrentBoard currentBoard;
 
     public AccountController(AccountService accountService, MessageService messageService,
                              MentionService mentionService, JwtService jwtService,
                              LoginRateLimiter loginRateLimiter, ClientAddress clientAddress, BoardAccess board,
                              InvitationService invitationService, AccountDeletionService deletionService,
-                             AuthGuard authGuard, Sessions sessions) {
+                             AuthGuard authGuard, Sessions sessions, CurrentBoard currentBoard) {
         this.accountService = accountService;
         this.messageService = messageService;
         this.mentionService = mentionService;
@@ -74,6 +76,7 @@ public class AccountController {
         this.deletionService = deletionService;
         this.authGuard = authGuard;
         this.sessions = sessions;
+        this.currentBoard = currentBoard;
     }
 
     /**
@@ -163,20 +166,21 @@ public class AccountController {
         return ResponseEntity.ok().build();
     }
 
-    /** GET /accounts - everyone who has an account (id and username only). */
+    /** GET /accounts - the members of the board (id and username only). 3.0.0: of the caller's board. */
     @GetMapping("/accounts")
     public List<PublicAccount> listAccounts() {
-        return accountService.listPublicAccounts();
+        return accountService.listPublicAccounts(currentBoard.id());
     }
 
-    /** GET /accounts/{accountId} - 200 with id and username, 404 if there is no such account. */
+    /** GET /accounts/{accountId} - 200 with id and username, 404 if there is no such member on the board. */
     @GetMapping("/accounts/{accountId}")
     public PublicAccount getAccount(@PathVariable("accountId") int accountId) {
-        return accountService.getPublicAccount(accountId);
+        return accountService.getPublicAccount(currentBoard.id(), accountId);
     }
 
     /**
-     * GET /accounts/{accountId}/messages - always 200; an empty list if the member has no messages.
+     * GET /accounts/{accountId}/messages - always 200; an empty list if the member has no messages
+     * on the board (3.0.0: also when they are not on it).
      * Pages the same way as GET /messages when ?limit= and/or ?before= is given.
      */
     @GetMapping("/accounts/{accountId}/messages")
@@ -185,13 +189,14 @@ public class AccountController {
             @RequestParam(name = "limit", required = false) Integer limit,
             @RequestParam(name = "before", required = false) Integer before) {
         if (limit == null && before == null) {
-            return ResponseEntity.ok(messageService.getByAuthor(accountId));
+            return ResponseEntity.ok(messageService.getByAuthor(currentBoard.id(), accountId));
         }
-        return Paging.respond(messageService.getPage(accountId, limit, before));
+        return Paging.respond(messageService.getPage(currentBoard.id(), accountId, limit, before));
     }
 
     /**
-     * GET /accounts/{accountId}/mentions - 200 with posts by others that name this member, 404 if no such account.
+     * GET /accounts/{accountId}/mentions - 200 with posts on the board by others that name this member,
+     * 404 if no such member on the board.
      *
      * Without query parameters: every mention, oldest first (as in 2.2).
      * With ?limit= and/or ?before=: one page, newest first, and an X-Has-More header, exactly
@@ -203,8 +208,8 @@ public class AccountController {
             @RequestParam(name = "limit", required = false) Integer limit,
             @RequestParam(name = "before", required = false) Integer before) {
         if (limit == null && before == null) {
-            return ResponseEntity.ok(mentionService.getMentionsOf(accountId));
+            return ResponseEntity.ok(mentionService.getMentionsOf(currentBoard.id(), accountId));
         }
-        return Paging.respond(mentionService.getMentionsPage(accountId, limit, before));
+        return Paging.respond(mentionService.getMentionsPage(currentBoard.id(), accountId, limit, before));
     }
 }

@@ -5,6 +5,7 @@ import net.onetechly.brief.dto.MessageRequest;
 import net.onetechly.brief.dto.MessageTextRequest;
 import net.onetechly.brief.entity.Message;
 import net.onetechly.brief.security.AuthGuard;
+import net.onetechly.brief.security.CurrentBoard;
 import net.onetechly.brief.service.AccountEmailService;
 import net.onetechly.brief.service.MessageService;
 import org.springframework.http.ResponseEntity;
@@ -20,18 +21,26 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.Optional;
 
-/** HTTP endpoints for messages. */
+/**
+ * HTTP endpoints for messages.
+ *
+ * 3.0.0: each one works on the board of the request (security/CurrentBoard): the caller's board,
+ * or board 1 for a visitor. The paths and the JSON are those of 2.x.
+ */
 @RestController
 public class MessageController {
 
     private final MessageService messageService;
     private final AuthGuard authGuard;
     private final AccountEmailService emailService;
+    private final CurrentBoard board;
 
-    public MessageController(MessageService messageService, AuthGuard authGuard, AccountEmailService emailService) {
+    public MessageController(MessageService messageService, AuthGuard authGuard, AccountEmailService emailService,
+                             CurrentBoard board) {
         this.messageService = messageService;
         this.authGuard = authGuard;
         this.emailService = emailService;
+        this.board = board;
     }
 
     /**
@@ -42,7 +51,7 @@ public class MessageController {
     public Message create(@Valid @RequestBody MessageRequest request) {
         authGuard.requireWriteAs(request.postedBy());
         emailService.requireMayPost(request.postedBy());
-        return messageService.create(request);
+        return messageService.create(board.id(), request);
     }
 
     /**
@@ -57,15 +66,15 @@ public class MessageController {
             @RequestParam(name = "limit", required = false) Integer limit,
             @RequestParam(name = "before", required = false) Integer before) {
         if (limit == null && before == null) {
-            return ResponseEntity.ok(messageService.getAll());
+            return ResponseEntity.ok(messageService.getAll(board.id()));
         }
-        return Paging.respond(messageService.getPage(null, limit, before));
+        return Paging.respond(messageService.getPage(board.id(), null, limit, before));
     }
 
-    /** GET /messages/{messageId} - always 200; the body is empty if there is no such message. */
+    /** GET /messages/{messageId} - always 200; the body is empty if there is no such message on the board. */
     @GetMapping("/messages/{messageId}")
     public ResponseEntity<Message> getById(@PathVariable("messageId") int messageId) {
-        return okOrEmpty(messageService.findById(messageId));
+        return okOrEmpty(messageService.findById(board.id(), messageId));
     }
 
     /**
@@ -74,8 +83,9 @@ public class MessageController {
      */
     @DeleteMapping("/messages/{messageId}")
     public ResponseEntity<Message> delete(@PathVariable("messageId") int messageId) {
-        authGuard.requireWriteAs(ownerOf(messageId));
-        return okOrEmpty(messageService.delete(messageId));
+        int boardId = board.id();
+        authGuard.requireWriteAs(ownerOf(boardId, messageId));
+        return okOrEmpty(messageService.delete(boardId, messageId));
     }
 
     /** PATCH /messages/{messageId} - 200 with the full updated message, 400 if the id or the text is invalid. */
@@ -83,15 +93,19 @@ public class MessageController {
     public Message update(
             @PathVariable("messageId") int messageId,
             @Valid @RequestBody MessageTextRequest request) {
-        Integer owner = ownerOf(messageId);
+        int boardId = board.id();
+        Integer owner = ownerOf(boardId, messageId);
         authGuard.requireWriteAs(owner);
         emailService.requireMayPost(owner); // editing is writing: the same rule as for a new post
-        return messageService.updateText(messageId, request.messageText());
+        return messageService.updateText(boardId, messageId, request.messageText());
     }
 
-    /** The author of a message, or null if the message does not exist (then there is nothing to protect). */
-    private Integer ownerOf(int messageId) {
-        return messageService.findById(messageId).map(Message::getPostedBy).orElse(null);
+    /**
+     * The author of a message, or null if there is no such message on this board (then there is
+     * nothing to protect: the service will find nothing to change either).
+     */
+    private Integer ownerOf(int boardId, int messageId) {
+        return messageService.findById(boardId, messageId).map(Message::getPostedBy).orElse(null);
     }
 
     /** 200 with the message as JSON, or 200 with an empty body - the contract's way of saying "nothing there". */

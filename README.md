@@ -211,6 +211,9 @@ What the deployed application reads:
 - **Since 2.9:** **Your account** changes the **password** (every other device is signed out) and a confirmed
   **email address** (the current address approves, then the new one confirms; the account keeps the old one
   until then). The offer to turn on notifications appears once on the board, after a member's first mention.
+- **Since 3.0:** **boards** underneath. Every post, membership and invitation belongs to a board, and a
+  member of one board cannot read, post to, mention or invite into another. Nothing a member sees has
+  changed: the board that existed is board 1, and everyone is on it. Creating boards comes in 3.1.
 - **Since 2.6:** a **Help Center** (`/help/index.html`, the **Help** link beside Privacy): what Brief! is,
   who it is for, getting started, an FAQ, pricing (free during early access) and the refund policy.
 - Posts of up to 255 characters, with the limit drawn as a ruler while you type.
@@ -222,8 +225,8 @@ What the deployed application reads:
 - API documentation (Swagger UI) at `/docs/index.html`.
 
 Limits: notifications need the server's VAPID keys and a browser that supports Web Push (on iPhone and
-iPad, the installed app on iOS 16.4 or later); mentions are not mailed. A confirmed email address cannot be changed yet, and an account
-without a confirmed address has no way back in if its password is forgotten. Desktop notifications and installing need `localhost` or HTTPS, so on a phone they work
+iPad, the installed app on iOS 16.4 or later); mentions are not mailed. An account without a confirmed address has no way back in if its
+password is forgotten. Desktop notifications and installing need `localhost` or HTTPS, so on a phone they work
 once the site is deployed, not over `http://192.168...`. A username that is an ordinary word will be matched
 whenever that word is written. A bare address becomes a link only if it ends in a common ending (`.com`,
 `.net`, `.org`, `.io`, ...; the list is in `frontend-spring/src/lib/richText.ts`); any address works with `https://`.
@@ -430,6 +433,10 @@ second time against PostgreSQL 16, a build and start of the Docker image, and th
 
 - `docs/EDITIONS.md` - the Javalin and Spring Boot editions side by side.
 - `CHANGELOG.md` - what changed in each version.
+- `docs/Brief_OTSR_v9_December2026.pdf` - status report for 2.9.0 to 2.9.2: account changes, Samsung
+  Internet, the fixes from the pilot, and the start of the pilot.
+- `docs/Brief_Launch_Roadmap_v6.pdf` - the roadmap with the pilot running: M4 (private boards) in three
+  releases, 3.0.0 to 3.2.0, then pricing with Stripe.
 - `docs/Brief_OTSR_v7_October2026.pdf` - status report for 2.4.0 to 2.6.0: email on accounts, invitation
   links, the independent review of 2.5.0, the deployments, what was verified live, what is open.
 - `docs/Brief_Launch_Roadmap_v4.pdf` - the roadmap after the closed board went live: paid plans before

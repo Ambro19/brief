@@ -136,7 +136,7 @@ class PushNotificationsTest {
     }
 
     private static Message post(int id, int author, String text) {
-        Message message = new Message(author, text, 1_800_000_000L);
+        Message message = new Message(1, author, text, 1_800_000_000L); // board 1 (3.0.0)
         message.setMessageId(id);
         return message;
     }

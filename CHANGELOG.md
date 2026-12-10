@@ -1,13 +1,43 @@
 # Changelog
 
+## 3.0.0 - 2026-12-10
+
+**Boards underneath (milestone M4, first of three releases).** Until now the whole database was one board.
+From this version a board is a row, and every post, membership and invitation names the board it belongs to.
+Nothing a member sees changes: the board that existed becomes board 1, and everyone and everything on
+briefmessage.net is moved onto it by migration V8. 3.1.0 lets members create boards of their own; 3.2.0 adds
+the front door for newcomers.
+
+- **Migration V8** adds `board` and `board_member`, and a `board_id` to `message` and `invitation`, filled
+  with 1. The column keeps a default of 1 for the minutes of the deploy, when 2.9.2 still serves and writes
+  rows without a board; the application itself always writes the board, and a null is refused. 3.1.0 drops
+  the default.
+- **Every query names the board.** `security/CurrentBoard` decides the board of a request: the signed-in
+  caller's, or board 1 for a visitor (an open board, compat mode). The services take it as a parameter and
+  pass it to every query; the unscoped finders of 2.x are gone from `MessageRepository`.
+- **The walls.** A post of another board answers as one that does not exist (empty body, or 400 for an
+  edit). `GET /accounts` lists the caller's board; another board's member is 404. A name typed on one board
+  never mentions, or notifies, someone on another. Whoever joins with an invitation joins the board it is
+  for. `BRIEF_OWNER_USERNAME` runs board 1, as before.
+- **The API is unchanged:** same paths, same JSON (a message still has exactly four fields). The API
+  reference says what 3.0 means for each endpoint, and has the 2.9 paragraph of the documentation update.
+- **Start-up log:** a new line, "Boards: 1. Board 1 has N members.", to check the migration after the deploy.
+- **Start-up repair:** an account that 2.9.2 creates during the deploy has no membership; at the next
+  start `BoardMembershipRepair` puts it on board 1 (a restart in Render runs it again).
+- **Independent review:** no compile errors and no leaks found. It flagged the deploy overlap above (now
+  handled), that an invitation for another board was still usable (now refused: the owner setting runs
+  board 1 only), two test gaps (visitors and compat mode on a second board; ids that hid swapped arguments),
+  and the MySQL study profile (a note in its header). For 3.1.0: "already a member" is checked across boards.
+- **Tests:** `BoardIsolationTest` (14 tests, through the API) checks every wall; `MigrationV8Test` runs V8 on a
+  database filled as 2.9.2 left it; the unit tests of messages, mentions, accounts and invitations gained
+  board cases; `ContractTest` checks V8, visitors and compat mode on a second board. Stage 2, planting bugs,
+  is `backend-spring/tools/plant-bugs-3.0.0.ps1`: 24 bugs, each must make a test fail.
+
 ## Documentation update - 2026-12-05 (no version change)
 
-- **API reference:** the overview now has a "New in 2.9" paragraph (password change, the two-step change of
-  address and its approval endpoints, the new `GET /me` fields, `account_changes` in `GET /health`).
-  `POST /password/change` now says it cancels a pending change of address and retires earlier links.
-  The three copies of `openapi.json` are identical. Every 2.9 endpoint was already documented.
-- **Reports:** `docs/Brief_OTSR_v9_December2026.pdf` (releases 2.9.0-2.9.2 and the start of the pilot) and
-  `docs/Brief_Launch_Roadmap_v6.pdf` (M4 private boards next, then Stripe).
+- **API reference:** the overview has a "New in 2.9" paragraph; `POST /password/change` says it cancels a
+  pending change of address and retires earlier links. The three copies of `openapi.json` are identical.
+- **Reports:** `docs/Brief_OTSR_v9_December2026.pdf` and `docs/Brief_Launch_Roadmap_v6.pdf`.
 
 ## 2.9.2 - 2026-12-02
 

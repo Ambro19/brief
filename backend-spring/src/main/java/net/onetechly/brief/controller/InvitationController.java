@@ -10,6 +10,7 @@ import net.onetechly.brief.dto.TokenRequest;
 import net.onetechly.brief.exception.BadRequestException;
 import net.onetechly.brief.exception.UnauthorizedException;
 import net.onetechly.brief.security.AuthGuard;
+import net.onetechly.brief.security.CurrentBoard;
 import net.onetechly.brief.security.ClientAddress;
 import net.onetechly.brief.security.LoginRateLimiter;
 import net.onetechly.brief.service.InvitationService;
@@ -37,13 +38,15 @@ public class InvitationController {
     private final AuthGuard authGuard;
     private final LoginRateLimiter rateLimiter;
     private final ClientAddress clientAddress;
+    private final CurrentBoard board;
 
     public InvitationController(InvitationService invitations, AuthGuard authGuard,
-                                LoginRateLimiter rateLimiter, ClientAddress clientAddress) {
+                                LoginRateLimiter rateLimiter, ClientAddress clientAddress, CurrentBoard board) {
         this.invitations = invitations;
         this.authGuard = authGuard;
         this.rateLimiter = rateLimiter;
         this.clientAddress = clientAddress;
+        this.board = board;
     }
 
     /**
@@ -53,25 +56,29 @@ public class InvitationController {
      */
     @PostMapping("/invitations")
     public InvitationView invite(@Valid @RequestBody EmailRequest request) {
-        return invitations.invite(signedInAccount(), request.email());
+        int caller = signedInAccount();
+        return invitations.invite(board.id(), caller, request.email());
     }
 
     /** POST /invitations/link - an invitation that is not mailed; the answer carries its link, this once. */
     @PostMapping("/invitations/link")
     public InvitationLink createLink() {
-        return invitations.createLink(signedInAccount());
+        int caller = signedInAccount();
+        return invitations.createLink(board.id(), caller);
     }
 
     /** GET /invitations - what the board owner sent, newest first. */
     @GetMapping("/invitations")
     public List<InvitationView> list() {
-        return invitations.list(signedInAccount());
+        int caller = signedInAccount();
+        return invitations.list(board.id(), caller);
     }
 
     /** DELETE /invitations/{id} - withdraws an unused invitation. 404 if it is not the caller's; 400 if it was used. */
     @DeleteMapping("/invitations/{invitationId}")
     public ResponseEntity<Void> withdraw(@PathVariable("invitationId") int invitationId) {
-        invitations.withdraw(signedInAccount(), invitationId);
+        int caller = signedInAccount();
+        invitations.withdraw(board.id(), caller, invitationId);
         return ResponseEntity.ok().build();
     }
 

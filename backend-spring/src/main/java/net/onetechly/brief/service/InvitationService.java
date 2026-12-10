@@ -4,6 +4,7 @@ import net.onetechly.brief.dto.InvitationInfo;
 import net.onetechly.brief.dto.InvitationLink;
 import net.onetechly.brief.dto.InvitationView;
 import net.onetechly.brief.entity.Account;
+import net.onetechly.brief.entity.Board;
 import net.onetechly.brief.entity.Invitation;
 import net.onetechly.brief.exception.BadRequestException;
 import net.onetechly.brief.exception.ForbiddenException;
@@ -39,6 +40,11 @@ import java.util.function.LongSupplier;
  * As with the links of AccountTokens, the database keeps only a SHA-256 hash of the secret.
  * An invitation works once and for a limited time (brief.invitation-days, 7 by default), and
  * its sender can withdraw it while it is unused.
+ *
+ * Boards (3.0.0). An invitation is for one board: whoever joins with it becomes a member of that
+ * board. The sender's methods take the board of the request (security/CurrentBoard). In 3.0.0
+ * the only person who invites is the owner named by BRIEF_OWNER_USERNAME, and that setting runs
+ * board 1 only; 3.1.0 gives each board its own owner.
  */
 @Service
 public class InvitationService {
@@ -101,8 +107,8 @@ public class InvitationService {
      * mail in that inbox does.
      */
     @Transactional
-    public InvitationView invite(int callerId, String email) {
-        Account sender = requireOwner(callerId);
+    public InvitationView invite(int boardId, int callerId, String email) {
+        Account sender = requireOwner(boardId, callerId);
         forgetLongExpired();
         String address = EmailPolicy.normalise(email);
         if (address == null) {
@@ -113,24 +119,24 @@ public class InvitationService {
         }
         bounces.allowSending(address); // 422 (2.7): it bounced in the last day; most likely a typo
         requireUnderDailyLimit(callerId);
-        List<Invitation> earlier = invitations.findByEmailAndUsedAtIsNull(address);
+        List<Invitation> earlier = invitations.findByBoardIdAndEmailAndUsedAtIsNull(boardId, address);
         if (!earlier.isEmpty()) {
             invitations.deleteAll(earlier);
         }
         String secret = newSecret();
-        Invitation saved = invitations.save(new Invitation(callerId, address, AccountTokens.hash(secret), now(), now() + lifetimeSeconds));
+        Invitation saved = invitations.save(new Invitation(boardId, callerId, address, AccountTokens.hash(secret), now(), now() + lifetimeSeconds));
         mails.sendInvitation(address, sender.getUsername(), secret, lifetimeDays());
         return view(saved);
     }
 
     /** Makes an invitation that is not mailed, and returns its link. The link is shown this once only. */
     @Transactional
-    public InvitationLink createLink(int callerId) {
-        requireOwner(callerId);
+    public InvitationLink createLink(int boardId, int callerId) {
+        requireOwner(boardId, callerId);
         forgetLongExpired();
         requireUnderDailyLimit(callerId);
         String secret = newSecret();
-        Invitation saved = invitations.save(new Invitation(callerId, null, AccountTokens.hash(secret), now(), now() + lifetimeSeconds));
+        Invitation saved = invitations.save(new Invitation(boardId, callerId, null, AccountTokens.hash(secret), now(), now() + lifetimeSeconds));
         return new InvitationLink(mails.invitationLink(secret), view(saved));
     }
 
@@ -139,23 +145,27 @@ public class InvitationService {
      * the invitations that expired long ago, and a delete needs a transaction.
      */
     @Transactional
-    public List<InvitationView> list(int callerId) {
-        requireOwner(callerId);
+    public List<InvitationView> list(int boardId, int callerId) {
+        requireOwner(boardId, callerId);
         forgetLongExpired();
         bounces.purgeOld();
         List<InvitationView> out = new ArrayList<>();
-        for (Invitation invitation : invitations.findByInviterIdOrderByInvitationIdDesc(callerId)) {
+        for (Invitation invitation : invitations.findByBoardIdAndInviterIdOrderByInvitationIdDesc(boardId, callerId)) {
             out.add(view(invitation));
         }
         return out;
     }
 
-    /** Withdraws an unused invitation: its link stops working. 404 if it is not the caller's; 400 if it was used. */
+    /**
+     * Withdraws an unused invitation: its link stops working. 404 if it is not the caller's, or not
+     * for this board; 400 if it was used.
+     */
     @Transactional
-    public void withdraw(int callerId, int invitationId) {
-        requireOwner(callerId);
+    public void withdraw(int boardId, int callerId, int invitationId) {
+        requireOwner(boardId, callerId);
         Invitation invitation = invitations.findById(invitationId)
                 .filter(found -> found.getInviterId().equals(callerId))
+                .filter(found -> found.getBoardId().equals(boardId))
                 .orElseThrow(NotFoundException::new);
         if (invitation.isUsed()) {
             throw new BadRequestException();
@@ -166,8 +176,8 @@ public class InvitationService {
     // ------------------------------------------------------------------ for the invitee
 
     /**
-     * The invitation this secret belongs to, if it can still be used: unused, not expired, and
-     * sent by the person who runs the board now. When BRIEF_OWNER_USERNAME changes, the links the
+     * The invitation this secret belongs to, if it can still be used: unused, not expired, sent by
+     * the person who runs the board now, and for that board (3.0.0: board 1). When BRIEF_OWNER_USERNAME changes, the links the
      * former owner handed out stop working (review of 2.5.0): the new owner could not see or
      * withdraw them.
      */
@@ -177,7 +187,10 @@ public class InvitationService {
         }
         return invitations.findByTokenHash(AccountTokens.hash(secret.trim()))
                 .filter(found -> found.isUsableAt(now()))
-                .filter(found -> accounts.findById(found.getInviterId()).filter(owner::isOwner).isPresent());
+                .filter(found -> accounts.findById(found.getInviterId()).filter(owner::isOwner).isPresent())
+                // 3.0.0: and for the board that owner runs. No API call makes an invitation for another
+                // board yet, so this only closes a door before 3.1.0 opens others (independent review).
+                .filter(found -> found.getBoardId() == Board.FIRST);
     }
 
     /** What an invitation link may tell its holder. Empty if the link is unknown, used or expired. */
@@ -207,10 +220,14 @@ public class InvitationService {
 
     // ------------------------------------------------------------------ helpers
 
-    private Account requireOwner(int callerId) {
+    /**
+     * The caller, if they run this board; 403 otherwise. In 2.5 to 3.0 only the owner named by
+     * BRIEF_OWNER_USERNAME invites, and since 3.0.0 only onto board 1, which that setting runs.
+     */
+    private Account requireOwner(int boardId, int callerId) {
         Account caller = accounts.findById(callerId).orElseThrow(ForbiddenException::new);
-        if (!owner.isOwner(caller)) {
-            throw new ForbiddenException(); // in 2.5 only the board owner invites
+        if (!owner.isOwner(caller) || boardId != Board.FIRST) {
+            throw new ForbiddenException();
         }
         return caller;
     }

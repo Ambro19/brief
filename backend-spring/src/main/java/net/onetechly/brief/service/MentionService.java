@@ -6,6 +6,7 @@ import net.onetechly.brief.entity.Mention;
 import net.onetechly.brief.entity.Message;
 import net.onetechly.brief.exception.NotFoundException;
 import net.onetechly.brief.repository.AccountRepository;
+import net.onetechly.brief.repository.BoardMemberRepository;
 import net.onetechly.brief.repository.MentionRepository;
 import net.onetechly.brief.repository.MessageRepository;
 import org.springframework.data.domain.PageRequest;
@@ -14,7 +15,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -45,9 +45,12 @@ import java.util.Set;
  * writing. A name typed before that member registered does not become a mention later.
  *
  * The limit that remains: finding the mentioned members still asks the database to compare
- * the text with every username (see AccountRepository.findByUsernameContainedIn). That is
+ * the text with every username (see AccountRepository.findMembersNamedIn). That is
  * one query per post, and fine for many thousands of members. Beyond that, the usual step
  * is to count only names written with a leading @, which can be looked up by index.
+ *
+ * Boards (3.0.0). A post mentions only members of its own board: the same name typed on another
+ * board is just a word there. And "who mentioned me?" answers for one board at a time.
  */
 @Service
 public class MentionService {
@@ -55,71 +58,57 @@ public class MentionService {
     private final AccountRepository accounts;
     private final MessageRepository messages;
     private final MentionRepository mentions;
+    private final BoardMemberRepository members;
 
-    public MentionService(AccountRepository accounts, MessageRepository messages, MentionRepository mentions) {
+    public MentionService(AccountRepository accounts, MessageRepository messages, MentionRepository mentions,
+                          BoardMemberRepository members) {
         this.accounts = accounts;
         this.messages = messages;
         this.mentions = mentions;
+        this.members = members;
     }
 
     // ------------------------------------------------------------------ reading
 
     /**
-     * Messages by other people that mention this account, oldest first.
-     * Throws NotFoundException (404) if the account does not exist.
+     * Posts on this board by other people that mention this account, oldest first.
+     * Throws NotFoundException (404) if the account is not a member of the board (3.0.0; until
+     * then: if it did not exist).
      */
-    public List<Message> getMentionsOf(int accountId) {
-        if (!accounts.existsById(accountId)) {
-            throw new NotFoundException();
-        }
-        List<Integer> messageIds = new ArrayList<>();
-        for (Mention mention : mentions.findByAccountIdOrderByMessageIdAsc(accountId)) {
-            messageIds.add(mention.getMessageId());
-        }
-        if (messageIds.isEmpty()) {
-            return List.of();
-        }
-        // findAllById fetches all of them in one query, but promises no particular order.
-        List<Message> found = new ArrayList<>(messages.findAllById(messageIds));
-        found.sort(Comparator.comparing(Message::getMessageId));
-        return found;
+    public List<Message> getMentionsOf(int boardId, int accountId) {
+        requireMember(boardId, accountId);
+        return mentions.findMessagesMentioning(accountId, boardId);
     }
 
     /**
-     * One page of the messages that mention this account, newest first (2.3).
+     * One page of the posts on this board that mention this account, newest first (2.3).
      *
      * The method above returns every mention a member ever received, and the web app asks
-     * for them every 15 seconds. This one reads a fixed number of rows through the index,
-     * however long the member's history is. It pages exactly like MessageService.getPage:
-     * the cursor is the id of the oldest message already on screen.
+     * for them every 15 seconds. This one reads a fixed number of rows, however long the
+     * member's history is. It pages exactly like MessageService.getPage: the cursor is the id
+     * of the oldest message already on screen.
      *
      * @param limit    how many to return, 1 to PageLimits.MAX_PAGE_SIZE; null means the default
      * @param beforeId return only mentions in messages with a smaller id; null starts from the newest
      * @throws net.onetechly.brief.exception.BadRequestException (400) if limit or beforeId is out of range
-     * @throws NotFoundException (404) if the account does not exist
+     * @throws NotFoundException (404) if the account is not a member of the board
      */
-    public MessagePage getMentionsPage(int accountId, Integer limit, Integer beforeId) {
+    public MessagePage getMentionsPage(int boardId, int accountId, Integer limit, Integer beforeId) {
         int size = PageLimits.sizeFor(limit, beforeId);
-        if (!accounts.existsById(accountId)) {
-            throw new NotFoundException();
-        }
+        requireMember(boardId, accountId);
         // One row more than the page holds: if it comes back, there are older mentions.
         Pageable oneExtra = PageRequest.of(0, size + 1);
-        List<Mention> rows = beforeId == null
-                ? mentions.findByAccountIdOrderByMessageIdDesc(accountId, oneExtra)
-                : mentions.findByAccountIdAndMessageIdLessThanOrderByMessageIdDesc(accountId, beforeId, oneExtra);
+        List<Message> rows = beforeId == null
+                ? mentions.findMessagesMentioningNewestFirst(accountId, boardId, oneExtra)
+                : mentions.findMessagesMentioningBefore(accountId, boardId, beforeId, oneExtra);
         boolean hasMore = rows.size() > size;
+        return new MessagePage(hasMore ? List.copyOf(rows.subList(0, size)) : rows, hasMore);
+    }
 
-        List<Integer> messageIds = new ArrayList<>();
-        for (Mention mention : hasMore ? rows.subList(0, size) : rows) {
-            messageIds.add(mention.getMessageId());
+    private void requireMember(int boardId, int accountId) {
+        if (!members.existsByBoardIdAndAccountId(boardId, accountId)) {
+            throw new NotFoundException();
         }
-        if (messageIds.isEmpty()) {
-            return new MessagePage(List.of(), false);
-        }
-        List<Message> found = new ArrayList<>(messages.findAllById(messageIds));
-        found.sort(Comparator.comparing(Message::getMessageId).reversed()); // newest first
-        return new MessagePage(found, hasMore);
     }
 
     // ------------------------------------------------------------------ writing
@@ -183,7 +172,8 @@ public class MentionService {
         if (text == null || text.isBlank()) {
             return ids;
         }
-        for (Account candidate : accounts.findByUsernameContainedIn(text)) {
+        // Only members of the post's board (3.0.0).
+        for (Account candidate : accounts.findMembersNamedIn(text, message.getBoardId())) {
             boolean someoneElse = !candidate.getAccountId().equals(message.getPostedBy());
             if (someoneElse && mentions(text, candidate.getUsername())) {
                 ids.add(candidate.getAccountId());

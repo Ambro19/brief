@@ -18,11 +18,11 @@ public interface InvitationRepository extends JpaRepository<Invitation, Integer>
     /** The invitation with this hash. Uses the unique index on token_hash. */
     Optional<Invitation> findByTokenHash(String tokenHash);
 
-    /** Everything one member sent, newest first. Uses the index (inviter_id, invitation_id). */
-    List<Invitation> findByInviterIdOrderByInvitationIdDesc(Integer inviterId);
+    /** Everything one member sent for one board, newest first (3.0.0). Uses the index (board_id, inviter_id, invitation_id). */
+    List<Invitation> findByBoardIdAndInviterIdOrderByInvitationIdDesc(Integer boardId, Integer inviterId);
 
-    /** The invitations to one address that have not been used yet. A new one replaces them. */
-    List<Invitation> findByEmailAndUsedAtIsNull(String email);
+    /** The unused invitations to one address for one board. A new one for that board replaces them (3.0.0: per board). */
+    List<Invitation> findByBoardIdAndEmailAndUsedAtIsNull(Integer boardId, String email);
 
     /** How many invitations one member created since a moment: the daily limit. */
     long countByInviterIdAndCreatedAtGreaterThan(Integer inviterId, Long since);

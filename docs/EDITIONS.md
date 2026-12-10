@@ -174,6 +174,18 @@ Read-time search versus write-time index:
 | Counting only real failures | `AccountEmailController.withPasswordAttempt` | The password is checked first, so any other refusal proves it was right and starts the count again |
 | Data that expires by itself | `AccountEmailService.profileOf` | A pending address with no usable link is cleared the next time the account is read: no scheduler needed for a 24-hour promise |
 
+## Added in 3.0 (Spring Boot edition only)
+
+| Feature | Where | The idea |
+|---|---|---|
+| Boards as rows | V8, `entity/Board`, `entity/BoardMember` | The board that was the whole database becomes one row; every post, membership and invitation names its board |
+| The board of a request, decided once | `security/CurrentBoard` | Controllers ask it, services take the board as a parameter and name it in every query; no service decides the board itself |
+| No unscoped finder left to call by mistake | `MessageRepository` | The finders that read every board are gone; a post of another board answers like a post that does not exist |
+| Filling a new column safely | V8 | Added with a default of 1 for the rows already there, then the default is dropped: a row that forgets its board is refused |
+| Testing a migration on real data | `MigrationV8Test` | Flyway builds version 7, the test fills it as production is filled, then runs V8 and checks nothing was lost |
+
+The Javalin edition has one board, as before.
+
 ## What the Spring edition does not have yet
 
 - springdoc-openapi to generate the API description from the code

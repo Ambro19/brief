@@ -29,7 +29,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * The subclasses carry @SpringBootTest, which starts the whole application on a free port
  * against an in-memory database. Before every test the database is put back to the same
- * state: account 1 = testuser1 / password, message 1 = "test message 1" by account 1.
+ * state: account 1 = testuser1 / password, message 1 = "test message 1" by account 1, both on
+ * board 1 (3.0.0: the board migration V8 creates; any other board is deleted).
  * (That seed row is written straight into the table, the way an account from before the
  * strong-password rule would be. The rule applies to new registrations, not to old accounts.)
  * Tests then talk to the application over real HTTP, exactly as a client would.
@@ -87,7 +88,9 @@ public abstract class ApiTestBase {
         jdbc.execute("delete from invitation");
         jdbc.execute("delete from mention");
         jdbc.execute("delete from message");
+        jdbc.execute("delete from board_member");              // 3.0.0
         jdbc.execute("delete from account");
+        jdbc.execute("delete from board where board_id > 1");  // 3.0.0: board 1 (from migration V8) stays
         // Start the generated ids from 1 again, so every test sees the same ids.
         jdbc.execute("alter table mention alter column mention_id restart with 1");
         jdbc.execute("alter table message alter column message_id restart with 1");
@@ -97,13 +100,39 @@ public abstract class ApiTestBase {
         jdbc.execute("alter table email_bounce alter column bounce_id restart with 1");
         jdbc.execute("alter table account_session alter column session_id restart with 1");
         jdbc.execute("alter table push_subscription alter column subscription_id restart with 1");
+        jdbc.execute("alter table board_member alter column member_id restart with 1");    // 3.0.0
+        jdbc.execute("alter table board alter column board_id restart with 2");            // the next board is board 2
         // The seed password is plain text on purpose: it exercises the "upgrade to a hash on first login" path.
         // username_key is the lower-case form the application compares names by (Account.keyOf).
         // The row has no email address: it stands for an account from before 2.4.
         jdbc.update("insert into account (username, username_key, password) values (?, ?, ?)",
                 "testuser1", "testuser1", "password");
-        jdbc.update("insert into message (posted_by, message_text, time_posted_epoch) values (?, ?, ?)",
+        // 3.0.0: account 1 is a member of board 1, and message 1 is on it.
+        jdbc.update("insert into board_member (board_id, account_id, joined_at) values (1, 1, 1669947792)");
+        jdbc.update("insert into message (board_id, posted_by, message_text, time_posted_epoch) values (1, ?, ?, ?)",
                 1, "test message 1", 1669947792L);
+    }
+
+    // ---- boards (3.0.0) ----
+    //
+    // 3.0.0 has no endpoint that creates a board (3.1.0 adds it), so the tests make one the way
+    // 3.1.0 will: a row in board, and members moved onto it in board_member.
+
+    /** Creates a board and returns its id (2 for the first one a test makes). */
+    protected int createBoard(String name) {
+        jdbc.update("insert into board (name, created_at) values (?, ?)", name, 1796860800L);
+        return jdbc.queryForObject("select max(board_id) from board", Integer.class);
+    }
+
+    /** Moves an account from whatever board it is on to this one. */
+    protected void moveToBoard(int accountId, int boardId) {
+        jdbc.update("delete from board_member where account_id = ?", accountId);
+        jdbc.update("insert into board_member (board_id, account_id, joined_at) values (?, ?, ?)", boardId, accountId, 1796860800L);
+    }
+
+    /** The board an account is on (the lowest, should it be on several). */
+    protected int boardOf(int accountId) {
+        return jdbc.queryForObject("select min(board_id) from board_member where account_id = ?", Integer.class, accountId);
     }
 
     protected HttpResponse<String> get(String path) throws IOException, InterruptedException {

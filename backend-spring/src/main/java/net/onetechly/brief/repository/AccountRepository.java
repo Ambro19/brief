@@ -28,10 +28,21 @@ public interface AccountRepository extends JpaRepository<Account, Integer> {
     /** The account with this email address (2.4). The argument must be in lower case, as it is stored. */
     Optional<Account> findByEmail(String email);
 
-    List<Account> findAllByOrderByAccountIdAsc();
+    /**
+     * The members of one board, in the order they joined Brief! (3.0.0: GET /accounts lists
+     * the caller's board, not everyone who has an account).
+     */
+    @Query("select a from Account a, BoardMember bm where bm.accountId = a.accountId"
+            + " and bm.boardId = :boardId order by a.accountId asc")
+    List<Account> findMembersOf(@Param("boardId") Integer boardId);
+
+    /** One account, only if it is a member of this board (3.0.0). */
+    @Query("select a from Account a, BoardMember bm where bm.accountId = a.accountId"
+            + " and a.accountId = :accountId and bm.boardId = :boardId")
+    Optional<Account> findMemberOf(@Param("accountId") Integer accountId, @Param("boardId") Integer boardId);
 
     /**
-     * The accounts whose username occurs somewhere inside the given text.
+     * The members of one board whose username occurs somewhere inside the given text.
      *
      * A method name cannot express "the column is contained in the parameter", so this query is
      * written out with {@code @Query}. The language is JPQL: it looks like SQL but names the Java
@@ -43,9 +54,13 @@ public interface AccountRepository extends JpaRepository<Account, Integer> {
      *
      * This is a first, coarse filter done by the database: "TestUser1" is also found inside
      * "TestUser10". MentionService then applies the exact whole-word rule to these few rows.
+     *
+     * 3.0.0: only members of the post's board. A name typed on one board never mentions, or
+     * alerts, someone who is not on it.
      */
-    @Query("select a from Account a where locate(lower(a.username), lower(:text)) > 0")
-    List<Account> findByUsernameContainedIn(@Param("text") String text);
+    @Query("select a from Account a, BoardMember bm where bm.accountId = a.accountId and bm.boardId = :boardId"
+            + " and locate(lower(a.username), lower(:text)) > 0")
+    List<Account> findMembersNamedIn(@Param("text") String text, @Param("boardId") Integer boardId);
 
     /**
      * 2.9: forgets every pending address whose link has expired, in one statement that touches

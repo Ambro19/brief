@@ -7,6 +7,7 @@ import net.onetechly.brief.entity.Message;
 import net.onetechly.brief.exception.BadRequestException;
 import net.onetechly.brief.exception.NotFoundException;
 import net.onetechly.brief.repository.AccountRepository;
+import net.onetechly.brief.repository.BoardMemberRepository;
 import net.onetechly.brief.repository.MentionRepository;
 import net.onetechly.brief.repository.MessageRepository;
 import net.onetechly.brief.service.MentionService;
@@ -42,9 +43,14 @@ class MentionServiceTest {
     private AccountRepository accounts;
     private MessageRepository messages;
     private MentionRepository mentions;
+    private BoardMemberRepository boardMembers;
     private MentionService service;
 
-    /** Stands in for the account table. */
+    /** The board of every post below, unless a test says otherwise (3.0.0). */
+    private static final int BOARD = 41;   // unlike any message or account id, so swapped arguments show
+    private static final int OTHER = 42;
+
+    /** Stands in for the account table. All three are members of BOARD; TestUser2 is also on OTHER. */
     private final List<Account> members = List.of(
             account(1, "TestUser1"), account(2, "TestUser2"), account(3, "TestUser10"));
     /** Stands in for the mention table. */
@@ -61,17 +67,21 @@ class MentionServiceTest {
         accounts = mock(AccountRepository.class);
         messages = mock(MessageRepository.class);
         mentions = mock(MentionRepository.class);
-        service = new MentionService(accounts, messages, mentions);
+        boardMembers = mock(BoardMemberRepository.class);
+        service = new MentionService(accounts, messages, mentions, boardMembers);
 
-        when(accounts.existsById(1)).thenReturn(true);
-        when(accounts.existsById(2)).thenReturn(true);
-        when(accounts.existsById(99)).thenReturn(false);
-        // Like the database query: every account whose username occurs in the text, whatever the letter case.
-        when(accounts.findByUsernameContainedIn(anyString())).thenAnswer(call -> {
+        for (Account member : members) {
+            when(boardMembers.existsByBoardIdAndAccountId(BOARD, member.getAccountId())).thenReturn(true);
+        }
+        when(boardMembers.existsByBoardIdAndAccountId(OTHER, 2)).thenReturn(true);
+        // Like the database query: every member of the board whose username occurs in the text, whatever the letter case.
+        when(accounts.findMembersNamedIn(anyString(), anyInt())).thenAnswer(call -> {
             String text = call.getArgument(0);
+            int boardId = call.getArgument(1);
             List<Account> found = new ArrayList<>();
             for (Account member : members) {
-                if (text.toLowerCase(Locale.ROOT).contains(member.getUsername().toLowerCase(Locale.ROOT))) {
+                boolean onBoard = boardMembers.existsByBoardIdAndAccountId(boardId, member.getAccountId());
+                if (onBoard && text.toLowerCase(Locale.ROOT).contains(member.getUsername().toLowerCase(Locale.ROOT))) {
                     found.add(member);
                 }
             }
@@ -88,15 +98,12 @@ class MentionServiceTest {
             }
             return rows;
         });
-        when(mentions.findByAccountIdOrderByMessageIdAsc(anyInt())).thenAnswer(call -> {
-            Integer accountId = call.getArgument(0);
-            List<Mention> rows = new ArrayList<>();
-            for (Mention row : table) {
-                if (row.getAccountId().equals(accountId)) {
-                    rows.add(row);
-                }
-            }
-            return rows;
+        // The read queries (3.0.0): the posts on one board that mention one member, joined from the
+        // mention table to the message table, as the JPQL of MentionRepository does.
+        when(mentions.findMessagesMentioning(anyInt(), anyInt())).thenAnswer(call -> {
+            List<Message> all = postsMentioning(call.getArgument(0), call.getArgument(1), null);
+            all.sort(Comparator.comparing(Message::getMessageId)); // oldest first
+            return all;
         });
         when(mentions.saveAll(any())).thenAnswer(call -> {
             Iterable<Mention> rows = call.getArgument(0);
@@ -106,22 +113,11 @@ class MentionServiceTest {
             }
             return rows;
         });
-        // The two paging queries (2.3): one member's rows, newest message first, cut off at the page size.
-        when(mentions.findByAccountIdOrderByMessageIdDesc(anyInt(), any())).thenAnswer(call ->
-                pageOfRows(call.getArgument(0), null, call.getArgument(1)));
-        when(mentions.findByAccountIdAndMessageIdLessThanOrderByMessageIdDesc(anyInt(), anyInt(), any())).thenAnswer(call ->
-                pageOfRows(call.getArgument(0), call.getArgument(1), call.getArgument(2)));
-        // Like the database: the messages with these ids, in no particular order (here: reversed).
-        when(messages.findAllById(any())).thenAnswer(call -> {
-            Iterable<Integer> ids = call.getArgument(0);
-            List<Message> found = new ArrayList<>();
-            for (Integer id : ids) {
-                if (posts.containsKey(id)) {
-                    found.add(0, posts.get(id));
-                }
-            }
-            return found;
-        });
+        // The two paging queries (2.3): newest message first, cut off at the page size.
+        when(mentions.findMessagesMentioningNewestFirst(anyInt(), anyInt(), any())).thenAnswer(call ->
+                pageOf(call.getArgument(0), call.getArgument(1), null, call.getArgument(2)));
+        when(mentions.findMessagesMentioningBefore(anyInt(), anyInt(), anyInt(), any())).thenAnswer(call ->
+                pageOf(call.getArgument(0), call.getArgument(1), call.getArgument(2), call.getArgument(3)));
         // deleteAll returns nothing (void), and for a void method Mockito is told what to do this way round.
         doAnswer(call -> {
             Iterable<Mention> rows = call.getArgument(0);
@@ -132,23 +128,34 @@ class MentionServiceTest {
         }).when(mentions).deleteAll(any());
     }
 
-    /** What the paging queries of the real repository return: filtered, newest first, limited. */
-    private List<Mention> pageOfRows(Integer accountId, Integer beforeMessageId, Pageable page) {
-        lastPageSizeAsked = page.getPageSize();
-        List<Mention> rows = new ArrayList<>();
+    /** The stored posts on one board that mention one member, older than a cursor if one is given; any order. */
+    private List<Message> postsMentioning(Integer accountId, Integer boardId, Integer beforeMessageId) {
+        List<Message> found = new ArrayList<>();
         for (Mention row : table) {
+            Message post = posts.get(row.getMessageId());
             boolean older = beforeMessageId == null || row.getMessageId() < beforeMessageId;
-            if (row.getAccountId().equals(accountId) && older) {
-                rows.add(row);
+            if (post != null && row.getAccountId().equals(accountId) && post.getBoardId().equals(boardId) && older) {
+                found.add(post);
             }
         }
-        rows.sort(Comparator.comparing(Mention::getMessageId).reversed());
+        return found;
+    }
+
+    /** What the paging queries of the real repository return: filtered, newest first, limited. */
+    private List<Message> pageOf(Integer accountId, Integer boardId, Integer beforeMessageId, Pageable page) {
+        lastPageSizeAsked = page.getPageSize();
+        List<Message> rows = postsMentioning(accountId, boardId, beforeMessageId);
+        rows.sort(Comparator.comparing(Message::getMessageId).reversed());
         return new ArrayList<>(rows.subList(0, Math.min(rows.size(), page.getPageSize())));
     }
 
     /** Saves a message the way MessageService does: into the message table, then indexed. */
     private Message post(int id, int postedBy, String text) {
-        Message message = message(id, postedBy, text);
+        return post(BOARD, id, postedBy, text);
+    }
+
+    private Message post(int boardId, int id, int postedBy, String text) {
+        Message message = message(boardId, id, postedBy, text);
         posts.put(id, message);
         service.index(message);
         return message;
@@ -169,7 +176,11 @@ class MentionServiceTest {
     }
 
     private static Message message(int id, int postedBy, String text) {
-        Message message = new Message(postedBy, text, 100L + id);
+        return message(BOARD, id, postedBy, text);
+    }
+
+    private static Message message(int boardId, int id, int postedBy, String text) {
+        Message message = new Message(boardId, postedBy, text, 100L + id);
         message.setMessageId(id);
         return message;
     }
@@ -319,21 +330,17 @@ class MentionServiceTest {
 
     @Test
     void readingReturnsTheMentioningMessagesOldestFirst() {
-        Message first = message(1, 2, "Hey TestUser1, game tonight?");
-        Message third = message(3, 2, "one more for testuser1");
-        service.index(first);
-        service.index(message(2, 2, "Nothing to do with anyone"));
-        service.index(third);
-        // The database may hand the rows back in any order; the service must sort them.
-        when(messages.findAllById(List.of(1, 3))).thenReturn(List.of(third, first));
+        Message first = post(1, 2, "Hey TestUser1, game tonight?");
+        post(2, 2, "Nothing to do with anyone");
+        Message third = post(3, 2, "one more for testuser1");
 
-        assertEquals(List.of(first, third), service.getMentionsOf(1));
+        assertEquals(List.of(first, third), service.getMentionsOf(BOARD, 1));
     }
 
     @Test
     void noMentionsIsAnEmptyListAndUnknownAccountIsNotFound() {
-        assertTrue(service.getMentionsOf(2).isEmpty());
-        assertThrows(NotFoundException.class, () -> service.getMentionsOf(99));
+        assertTrue(service.getMentionsOf(BOARD, 2).isEmpty());
+        assertThrows(NotFoundException.class, () -> service.getMentionsOf(BOARD, 99));
     }
 
     // ---- reading a page at a time (2.3) ----
@@ -345,15 +352,15 @@ class MentionServiceTest {
         }
         post(6, 2, "this one is for TestUser2 only");
 
-        MessagePage newest = service.getMentionsPage(1, 2, null);
+        MessagePage newest = service.getMentionsPage(BOARD, 1, 2, null);
         assertEquals(List.of(5, 4), ids(newest));
         assertTrue(newest.hasMore());
 
-        MessagePage middle = service.getMentionsPage(1, 2, 4); // older than the oldest one on screen
+        MessagePage middle = service.getMentionsPage(BOARD, 1, 2, 4); // older than the oldest one on screen
         assertEquals(List.of(3, 2), ids(middle));
         assertTrue(middle.hasMore());
 
-        MessagePage last = service.getMentionsPage(1, 2, 2);
+        MessagePage last = service.getMentionsPage(BOARD, 1, 2, 2);
         assertEquals(List.of(1), ids(last));
         assertFalse(last.hasMore());
     }
@@ -363,7 +370,7 @@ class MentionServiceTest {
         post(1, 2, "TestUser1 one");
         post(2, 2, "TestUser1 two");
 
-        MessagePage page = service.getMentionsPage(1, 2, null);
+        MessagePage page = service.getMentionsPage(BOARD, 1, 2, null);
 
         assertEquals(List.of(2, 1), ids(page));
         assertFalse(page.hasMore());
@@ -374,25 +381,51 @@ class MentionServiceTest {
     void withoutALimitTheDefaultPageSizeIsUsed() {
         post(1, 2, "TestUser1 one");
 
-        service.getMentionsPage(1, null, null);
+        service.getMentionsPage(BOARD, 1, null, null);
 
         assertEquals(PageLimits.DEFAULT_PAGE_SIZE + 1, lastPageSizeAsked);
     }
 
     @Test
     void aMemberNobodyMentionedGetsAnEmptyPage() {
-        MessagePage page = service.getMentionsPage(2, 10, null);
+        MessagePage page = service.getMentionsPage(BOARD, 2, 10, null);
         assertTrue(page.items().isEmpty());
         assertFalse(page.hasMore());
     }
 
     @Test
     void pagingValuesOutOfRangeAreABadRequestAndAnUnknownAccountIsNotFound() {
-        assertThrows(BadRequestException.class, () -> service.getMentionsPage(1, 0, null));
-        assertThrows(BadRequestException.class, () -> service.getMentionsPage(1, PageLimits.MAX_PAGE_SIZE + 1, null));
-        assertThrows(BadRequestException.class, () -> service.getMentionsPage(1, 10, 0));
-        assertThrows(NotFoundException.class, () -> service.getMentionsPage(99, 10, null));
+        assertThrows(BadRequestException.class, () -> service.getMentionsPage(BOARD, 1, 0, null));
+        assertThrows(BadRequestException.class, () -> service.getMentionsPage(BOARD, 1, PageLimits.MAX_PAGE_SIZE + 1, null));
+        assertThrows(BadRequestException.class, () -> service.getMentionsPage(BOARD, 1, 10, 0));
+        assertThrows(NotFoundException.class, () -> service.getMentionsPage(BOARD, 99, 10, null));
         // A request that is wrong in both ways is reported as malformed (400), before the account is looked up.
-        assertThrows(BadRequestException.class, () -> service.getMentionsPage(99, 0, null));
+        assertThrows(BadRequestException.class, () -> service.getMentionsPage(BOARD, 99, 0, null));
+    }
+
+    // ---- boards (3.0.0) ----
+
+    @Test
+    void aPostMentionsOnlyMembersOfItsOwnBoard() {
+        // TestUser1 is on BOARD only; TestUser2 is on both.
+        assertEquals(java.util.Set.of(2), service.index(message(OTHER, 5, 4, "TestUser1 and TestUser2: standup in 5")));
+        assertEquals("5->2", stored());
+    }
+
+    @Test
+    void mentionsAreReadOneBoardAtATime() {
+        post(BOARD, 1, 1, "TestUser2, on BOARD");
+        post(OTHER, 2, 4, "TestUser2, on OTHER");
+
+        assertEquals(List.of(1), ids(new MessagePage(service.getMentionsOf(BOARD, 2), false)));
+        assertEquals(List.of(2), ids(new MessagePage(service.getMentionsOf(OTHER, 2), false)));
+        assertEquals(List.of(2), ids(service.getMentionsPage(OTHER, 2, 10, null)));
+    }
+
+    @Test
+    void aMemberOfAnotherBoardIsNotFoundHere() {
+        // TestUser1 exists, but is not on OTHER: there, they are nobody.
+        assertThrows(NotFoundException.class, () -> service.getMentionsOf(OTHER, 1));
+        assertThrows(NotFoundException.class, () -> service.getMentionsPage(OTHER, 1, 10, null));
     }
 }

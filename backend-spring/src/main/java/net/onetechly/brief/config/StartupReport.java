@@ -5,7 +5,10 @@ import net.onetechly.brief.mail.LogMailer;
 import net.onetechly.brief.mail.Mailer;
 import net.onetechly.brief.mail.ResendWebhookVerifier;
 import net.onetechly.brief.push.Vapid;
+import net.onetechly.brief.entity.Board;
 import net.onetechly.brief.repository.AccountRepository;
+import net.onetechly.brief.repository.BoardMemberRepository;
+import net.onetechly.brief.repository.BoardRepository;
 import net.onetechly.brief.security.BoardAccess;
 import net.onetechly.brief.security.BoardOwner;
 import org.slf4j.Logger;
@@ -18,7 +21,7 @@ import org.springframework.stereotype.Component;
 /**
  * Writes a few lines to the log when the application has started: which database it is using
  * (2.3), whether the board is open or closed, and how mail is sent (2.4), who the owner is (2.5),
- * and whether Brief! learns about mail that bounced (2.7).
+ * whether Brief! learns about mail that bounced (2.7), and how many boards there are (3.0).
  *
  * On your own machine that is the H2 file, and all is well. On a hosting platform the same
  * line is the quickest way to notice a mistake that otherwise shows no symptom: if the
@@ -42,10 +45,13 @@ public class StartupReport implements ApplicationRunner {
     private final AccountRepository accounts;
     private final ResendWebhookVerifier webhook;
     private final Vapid vapid;
+    private final BoardRepository boards;
+    private final BoardMemberRepository members;
 
     public StartupReport(@Value("${spring.datasource.url}") String datasourceUrl,
                          BoardAccess board, Mailer mailer, AccountMails mails, BoardOwner owner,
-                         AccountRepository accounts, ResendWebhookVerifier webhook, Vapid vapid) {
+                         AccountRepository accounts, ResendWebhookVerifier webhook, Vapid vapid,
+                         BoardRepository boards, BoardMemberRepository members) {
         this.datasourceUrl = datasourceUrl;
         this.board = board;
         this.mailer = mailer;
@@ -54,6 +60,8 @@ public class StartupReport implements ApplicationRunner {
         this.accounts = accounts;
         this.webhook = webhook;
         this.vapid = vapid;
+        this.boards = boards;
+        this.members = members;
     }
 
     @Override
@@ -73,6 +81,7 @@ public class StartupReport implements ApplicationRunner {
                     + "members join through invitation links. Set BRIEF_BOARD=closed and delete BRIEF_INVITE_CODE.");
         }
         reportOwner();
+        reportBoards();
         String mailLine = "Mail: " + mailer.description() + ". Links in mails point to " + mails.publicUrl() + ".";
         if (onRender && mailer instanceof LogMailer) {
             log.warn("{} THIS IS A HOSTING PLATFORM: members will not receive their confirmation or password "
@@ -118,6 +127,21 @@ public class StartupReport implements ApplicationRunner {
         return closed
                 ? "Board: closed. Creating an account needs an invitation; reading needs a sign-in."
                 : "Board: open. Anyone can read, and anyone can create an account.";
+    }
+
+    /**
+     * The boards line (3.0). After the deploy of 3.0.0 it should read "Boards: 1. Board 1 has N
+     * members", N being everyone who had an account: migration V8 put them all on board 1.
+     */
+    private void reportBoards() {
+        log.info("Boards: {}. Board 1 has {} members. Every post and invitation belongs to a board.",
+                boards.count(), members.countByBoardId(Board.FIRST));
+        if (owner.isConfigured()) {
+            accounts.findByUsernameKey(owner.usernameKey())
+                    .filter(account -> !members.existsByBoardIdAndAccountId(Board.FIRST, account.getAccountId()))
+                    .ifPresent(account -> log.warn("Owner: {} is not a member of board 1, so cannot invite onto it.",
+                            account.getUsername()));
+        }
     }
 
     /** The owner line (2.5): who can invite, or a warning when nobody can. */

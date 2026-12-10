@@ -10,7 +10,10 @@ import net.onetechly.brief.exception.BadRequestException;
 import net.onetechly.brief.exception.ForbiddenException;
 import net.onetechly.brief.exception.NotFoundException;
 import net.onetechly.brief.exception.UnauthorizedException;
+import net.onetechly.brief.entity.Board;
+import net.onetechly.brief.entity.BoardMember;
 import net.onetechly.brief.repository.AccountRepository;
+import net.onetechly.brief.repository.BoardMemberRepository;
 import net.onetechly.brief.security.BoardAccess;
 import net.onetechly.brief.security.BoardOwner;
 import net.onetechly.brief.security.EmailPolicy;
@@ -53,11 +56,13 @@ public class AccountService {
     private final InvitationService invitations;
     private final BoardOwner owner;
     private final EmailBounces bounces;
+    private final BoardMemberRepository members;
 
     /** Constructor injection: Spring sees the parameters and passes in the objects it created. */
     public AccountService(AccountRepository accounts, UsernamePolicy usernamePolicy, PasswordPolicy passwordPolicy,
                           EmailPolicy emailPolicy, BoardAccess board, AccountEmailService emailService,
-                          InvitationService invitations, BoardOwner owner, EmailBounces bounces) {
+                          InvitationService invitations, BoardOwner owner, EmailBounces bounces,
+                          BoardMemberRepository members) {
         this.accounts = accounts;
         this.usernamePolicy = usernamePolicy;
         this.passwordPolicy = passwordPolicy;
@@ -67,6 +72,7 @@ public class AccountService {
         this.invitations = invitations;
         this.owner = owner;
         this.bounces = bounces;
+        this.members = members;
     }
 
     /**
@@ -150,6 +156,10 @@ public class AccountService {
         if (invitation != null) {
             invitations.markUsed(invitation, saved.getAccountId()); // an invitation works once
         }
+        // 3.0.0: the new member joins the board the invitation is for; without one (an open
+        // board), board 1. Same transaction: there is never an account that is on no board.
+        int boardId = invitation == null ? Board.FIRST : invitation.getBoardId();
+        members.save(new BoardMember(boardId, saved.getAccountId(), invitations.now()));
         if (email != null && invitedAddress == null) {
             emailService.startVerification(saved); // mail the link that confirms the address
         }
@@ -206,18 +216,18 @@ public class AccountService {
         return account;
     }
 
-    /** Everyone who has an account, without passwords. */
-    public List<PublicAccount> listPublicAccounts() {
+    /** The members of a board, without passwords (3.0.0: until then, everyone who had an account). */
+    public List<PublicAccount> listPublicAccounts(int boardId) {
         List<PublicAccount> result = new ArrayList<>();
-        for (Account account : accounts.findAllByOrderByAccountIdAsc()) {
+        for (Account account : accounts.findMembersOf(boardId)) {
             result.add(new PublicAccount(account.getAccountId(), account.getUsername()));
         }
         return result;
     }
 
-    /** One account without its password. Throws NotFoundException (404) if the id does not exist. */
-    public PublicAccount getPublicAccount(int accountId) {
-        Account account = accounts.findById(accountId).orElseThrow(NotFoundException::new);
+    /** One member of a board without their password. NotFoundException (404) if there is no such member on it. */
+    public PublicAccount getPublicAccount(int boardId, int accountId) {
+        Account account = accounts.findMemberOf(accountId, boardId).orElseThrow(NotFoundException::new);
         return new PublicAccount(account.getAccountId(), account.getUsername());
     }
 }

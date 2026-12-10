@@ -24,6 +24,10 @@ public class Invitation {
     @Column(name = "invitation_id")
     private Integer invitationId;
 
+    /** The board whoever joins with it becomes a member of (3.0.0). */
+    @Column(name = "board_id", nullable = false)
+    private Integer boardId;
+
     /** The member who sent it. */
     @Column(name = "inviter_id", nullable = false)
     private Integer inviterId;
@@ -54,7 +58,8 @@ public class Invitation {
     protected Invitation() {
     }
 
-    public Invitation(Integer inviterId, String email, String tokenHash, long createdAt, long expiresAt) {
+    public Invitation(Integer boardId, Integer inviterId, String email, String tokenHash, long createdAt, long expiresAt) {
+        this.boardId = boardId;
         this.inviterId = inviterId;
         this.email = email;
         this.tokenHash = tokenHash;
@@ -64,6 +69,10 @@ public class Invitation {
 
     public Integer getInvitationId() {
         return invitationId;
+    }
+
+    public Integer getBoardId() {
+        return boardId;
     }
 
     public Integer getInviterId() {

@@ -508,7 +508,7 @@ class ContractTest extends ApiTestBase {
     void rebuildingFindsTheMentionsOfPostsThatWereNeverIndexed() throws Exception {
         send("POST", "/register", accountJson("user", "password"), null);                           // account 2
         // Written straight into the table, the way every post from before 2.2 is: no mention row exists for it.
-        jdbc.update("insert into message (posted_by, message_text, time_posted_epoch) values (?, ?, ?)",
+        jdbc.update("insert into message (board_id, posted_by, message_text, time_posted_epoch) values (1, ?, ?, ?)",
                 2, "an old post for testuser1", 1700000000L);                                       // message 2
         assertEquals("[]", get("/accounts/1/mentions").body());
 
@@ -636,8 +636,70 @@ class ContractTest extends ApiTestBase {
     void theDatabaseItselfRefusesAPostWithoutAnAuthor() {
         // Written straight into the table, past the application's own check.
         assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
-                "insert into message (posted_by, message_text, time_posted_epoch) values (?, ?, ?)", 99, "from nobody", 1700000000L));
+                "insert into message (board_id, posted_by, message_text, time_posted_epoch) values (1, ?, ?, ?)", 99, "from nobody", 1700000000L));
         assertEquals(1, jdbc.queryForObject("select count(*) from message", Integer.class));
+    }
+
+    @Test
+    void theDatabaseItselfRefusesAPostOrAnInvitationWhoseBoardIsMissing() {
+        // 3.0.0, migration V8. The application always writes board_id; a post whose board was forgotten
+        // arrives as an explicit null, which "not null" refuses. So does a board that does not exist.
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "insert into message (board_id, posted_by, message_text, time_posted_epoch) values (null, ?, ?, ?)", 1, "null board", 1700000000L));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "insert into message (board_id, posted_by, message_text, time_posted_epoch) values (424242, ?, ?, ?)", 1, "no such board", 1700000000L));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "insert into invitation (board_id, inviter_id, token_hash, created_at, expires_at) values (null, 1, 'hash-null-board', 1, 2)"));
+        assertEquals(1, jdbc.queryForObject("select count(*) from message", Integer.class));
+    }
+
+    @Test
+    void aPostFromAVersionThatKnowsNoBoardsLandsOnBoardOne() {
+        // While Render deploys, 2.9.2 keeps serving next to 3.0.0 and writes rows without board_id.
+        // The default of V8 puts them on board 1 instead of failing (independent review of 3.0.0).
+        jdbc.update("insert into message (posted_by, message_text, time_posted_epoch) values (?, ?, ?)", 1, "from 2.9.2", 1700000000L);
+        jdbc.update("insert into invitation (inviter_id, token_hash, created_at, expires_at) values (1, 'hash-from-292', 1, 2)");
+
+        assertEquals(1, jdbc.queryForObject("select board_id from message where message_text = 'from 2.9.2'", Integer.class));
+        assertEquals(1, jdbc.queryForObject("select board_id from invitation where token_hash = 'hash-from-292'", Integer.class));
+    }
+
+    @Test
+    void aVisitorAndCompatModeWorkOnBoardOneOnly() throws Exception {
+        // ContractTest runs in compat mode on an open board: nobody signs in, so every request is on board 1.
+        send("POST", "/register", accountJson("elsewhere", "password"), null);                       // account 2
+        int second = createBoard("Second");
+        moveToBoard(2, second);
+        jdbc.update("insert into message (board_id, posted_by, message_text, time_posted_epoch) values (?, 2, ?, ?)",
+                second, "on board two", 1700000000L);                                                  // message 2
+
+        assertEquals(1, mapper.readTree(get("/messages").body()).size(), "only the seed post of board 1");
+        assertEquals(1, mapper.readTree(get("/messages?limit=10").body()).size());
+        assertEquals("", get("/messages/2").body());
+        assertEquals(400, send("PATCH", "/messages/2", textJson("changed"), null).statusCode());
+        assertEquals("", send("DELETE", "/messages/2", null, null).body());
+        assertEquals(1, jdbc.queryForObject("select count(*) from message where message_id = 2", Integer.class), "still there");
+        assertEquals(1, mapper.readTree(get("/accounts").body()).size(), "the member of board 2 is not listed");
+        assertEquals(404, get("/accounts/2").statusCode());
+        assertEquals("[]", get("/accounts/2/messages").body());
+        // Compat mode lets anyone write for an author, but only for an author on the board of the request.
+        assertEquals(400, send("POST", "/messages", messageJson(2, "for board one?", 1700000000L), null).statusCode());
+    }
+
+    @Test
+    void migrationEightMadeBoardOneAndPutEveryoneOnIt() throws Exception {
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from \"flyway_schema_history\" where \"success\" = true and \"version\" = '8'", Integer.class));
+        assertEquals("Brief!", jdbc.queryForObject("select name from board where board_id = 1", String.class));
+        send("POST", "/register", accountJson("newcomer", "password"), null);                         // account 2
+        assertEquals(1, boardOf(2), "a newcomer on an open board joins board 1");
+        // a membership is unique, and goes with its account
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "insert into board_member (board_id, account_id, joined_at) values (1, 2, 1)"));
+        jdbc.update("delete from account where account_id = 2");
+        assertEquals(0, jdbc.queryForObject("select count(*) from board_member where account_id = 2", Integer.class));
+        // the next board created is board 2: the counter moved past the 1 that V8 gave explicitly
+        assertEquals(2, createBoard("Second"));
     }
 
     @Test
@@ -755,14 +817,14 @@ class ContractTest extends ApiTestBase {
                 "select count(*) from \"flyway_schema_history\" where \"success\" = true and \"version\" in ('1', '2', '3', '4')",
                 Integer.class));
         jdbc.update("insert into account (username, username_key, password) values ('joined', 'joined', 'x')");
-        jdbc.update("insert into invitation (inviter_id, email, token_hash, created_at, expires_at, used_at, used_by) "
-                + "values (1, 'joined@example.test', 'hash-1', 1, 2, 1, 2)");
+        jdbc.update("insert into invitation (board_id, inviter_id, email, token_hash, created_at, expires_at, used_at, used_by) "
+                + "values (1, 1, 'joined@example.test', 'hash-1', 1, 2, 1, 2)");
         // no two invitations with the same hash
         assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("insert into invitation "
-                + "(inviter_id, token_hash, created_at, expires_at) values (1, 'hash-1', 1, 2)"));
+                + "(board_id, inviter_id, token_hash, created_at, expires_at) values (1, 1, 'hash-1', 1, 2)"));
         // an invitation is sent by an account that exists
         assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("insert into invitation "
-                + "(inviter_id, token_hash, created_at, expires_at) values (424242, 'hash-2', 1, 2)"));
+                + "(board_id, inviter_id, token_hash, created_at, expires_at) values (1, 424242, 'hash-2', 1, 2)"));
         // the account that joined is deleted: the invitation stays, and forgets by whom
         jdbc.update("delete from account where account_id = 2");
         assertEquals(1, jdbc.queryForObject("select count(*) from invitation where used_by is null and used_at = 1", Integer.class));

@@ -1,5 +1,6 @@
 package net.onetechly.brief.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -25,6 +26,14 @@ public class Message {
     @JsonProperty("message_id")
     private Integer messageId;
 
+    /**
+     * The board the post is on (3.0.0). Not part of the JSON: a message still has exactly the four
+     * fields of the original contract, and a client only ever sees posts of its own board.
+     */
+    @Column(name = "board_id", nullable = false)
+    @JsonIgnore
+    private Integer boardId;
+
     /** account_id of the author. */
     @Column(name = "posted_by", nullable = false)
     @JsonProperty("posted_by")
@@ -43,7 +52,9 @@ public class Message {
     protected Message() {
     }
 
-    public Message(Integer postedBy, String messageText, Long timePostedEpoch) {
+    /** A new post on board {@code boardId}. Every post names its board (3.0.0); the database refuses one that does not. */
+    public Message(Integer boardId, Integer postedBy, String messageText, Long timePostedEpoch) {
+        this.boardId = boardId;
         this.postedBy = postedBy;
         this.messageText = messageText;
         this.timePostedEpoch = timePostedEpoch;
@@ -55,6 +66,11 @@ public class Message {
 
     public void setMessageId(Integer messageId) {
         this.messageId = messageId;
+    }
+
+    @JsonIgnore
+    public Integer getBoardId() {
+        return boardId;
     }
 
     public Integer getPostedBy() {

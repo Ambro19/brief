@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Brief! API",
-    "version": "2.9.2",
-    "description": "Backend for **Brief!**, a message board where every post fits in 255 characters.\n\nThe same API is served by two editions of the backend: **Javalin + JDBC** (`backend/`) and **Spring Boot + Spring Security + Spring Data JPA** (`backend-spring/`).\n\n**How errors work:** error responses have an empty body. The status code carries the meaning.\n\n**How to try the protected endpoints here:**\n1. Run `POST /register` to create an account (or use one you already have).\n2. Run `POST /login`. In the response headers, copy the value of `x-auth-token`.\n3. Click **Authorize** at the top right, paste the token, and confirm.\n4. Now `POST`, `PATCH` and `DELETE` on `/messages` will work, as that account.\n\nThe app runs in *strict* mode by default: you can only post as yourself and only change your own posts. Set the environment variable `BRIEF_AUTH_MODE=compat` before starting to get the original training contract, where no token is needed.\n\n**New in 2.1 (Spring Boot edition only):** the login token is a signed JWT; `GET /messages` and `GET /accounts/{account_id}/messages` can be read a page at a time with `limit` and `before`; in strict mode new passwords must be strong and repeated failed logins answer `429`. The Javalin edition ignores the paging parameters and always returns the full list.\n\n**New in 2.2 (Spring Boot edition only):** mentions are stored in their own indexed table when a post is saved or edited, so `GET /accounts/{account_id}/mentions` is a look-up and no longer searches every post.\n\n**New in 2.3 (Spring Boot edition only):** `GET /accounts/{account_id}/mentions` can be read a page at a time with `limit` and `before`, like the other lists; a username is one name whatever its capitals, for registering and for signing in; in strict mode a new username must be 3 to 30 letters, digits, dots, dashes or underscores. The database schema is created by versioned Flyway migrations, and the application runs on PostgreSQL as well as H2.\n\n**New in 2.4 (Spring Boot edition only):** an account has an email address. In strict mode a new account must give one, and can read but not post until the link mailed to it has been opened (`POST /email/verify`). A forgotten password is replaced through a mailed link (`POST /password/forgot`, `POST /password/reset`). An address is shown only to its own account (`GET /me`). A board can be **closed** (`BRIEF_BOARD=closed`; in 2.4 `BRIEF_INVITE_CODE`): creating an account then needs an invitation, and every `GET` of posts and members needs a login token. `GET /health` reports `email` and `board`, so a client knows which of this applies.\n\n**New in 2.5 (Spring Boot edition only):** newcomers to a closed board join through **invitation links** that the board owner (`BRIEF_OWNER_USERNAME`) mails (`POST /invitations`) or passes on (`POST /invitations/link`). The link opens the web app at `/?invite=<secret>`; `POST /invitations/lookup` tells who sent it, and `POST /register` with `\"invitation\"` uses it. A mailed invitation creates the account with its address already confirmed. The shared code of 2.4 is no longer asked for. A member can delete their account and posts (`POST /accounts/{account_id}/deletion`). `GET /me` reports `is_owner`.\n\n**New in 2.6:** no change to the API. The web app gains a Help Center (`/help/index.html`): plain pages about what Brief! is, getting started, pricing, an FAQ and the refund policy, public on a closed board like the Terms and Privacy pages.\n\n**New in 2.7 (Spring Boot edition only):** Brief! learns when a mail could not be delivered. Resend reports bounces and suppressed sends to `POST /webhooks/resend`, signed with `BRIEF_RESEND_WEBHOOK_SECRET`. `GET /me` reports `email_bounced`; for a day after a bounce the address is not mailed, and the requests that would mail it answer `422`. The owner's list of invitations shows `bounced` and `taken`. Confirmation and password links are used up in one database statement, so a link works once even when it is opened twice at the same moment.\n\n**New in 2.8 (Spring Boot edition only):** sessions are kept in the database. `POST /login` takes an optional `\"stay\": true` (\"Stay signed in on this device\"): the session then lasts 30 days from its last use, at most a year; without it, 12 hours. Signing out ends a session for good, also across restarts. `GET /sessions` lists where a member is signed in; `DELETE /sessions/{session_id}` and `POST /sessions/sign-out-others` end sessions. **Notifications:** with `BRIEF_VAPID_PUBLIC_KEY` and `BRIEF_VAPID_PRIVATE_KEY` set, a member's browser can subscribe (`POST /push/subscription`, with the server key from `GET /push/key`), and receives an encrypted Web Push notification (RFC 8030, 8291, 8292) when a post newly mentions them. `GET /health` reports `sessions` and `push`.\n\n**New in 2.9 (Spring Boot edition only):** a member looks after their own account. `POST /password/change` sets a new password with the current one: every other session ends and this one gets a new token. `POST /email/change` changes a confirmed address in two steps, so that a password alone cannot move an account: the current address approves (`POST /email/change/approval`, then `/email/change/approve` or `/email/change/deny`), then the new address confirms through `POST /email/verify`. `GET /me` adds `pending_email`, `pending_email_bounced` and `pending_email_step`; `GET /health` reports `account_changes`. A new password or a new address retires every link mailed before. 2.9.1 and 2.9.2 changed the web app only; the API is the same."
+    "version": "3.0.0",
+    "description": "Backend for **Brief!**, a message board where every post fits in 255 characters.\n\nThe same API is served by two editions of the backend: **Javalin + JDBC** (`backend/`) and **Spring Boot + Spring Security + Spring Data JPA** (`backend-spring/`).\n\n**How errors work:** error responses have an empty body. The status code carries the meaning.\n\n**How to try the protected endpoints here:**\n1. Run `POST /register` to create an account (or use one you already have).\n2. Run `POST /login`. In the response headers, copy the value of `x-auth-token`.\n3. Click **Authorize** at the top right, paste the token, and confirm.\n4. Now `POST`, `PATCH` and `DELETE` on `/messages` will work, as that account.\n\nThe app runs in *strict* mode by default: you can only post as yourself and only change your own posts. Set the environment variable `BRIEF_AUTH_MODE=compat` before starting to get the original training contract, where no token is needed.\n\n**New in 2.1 (Spring Boot edition only):** the login token is a signed JWT; `GET /messages` and `GET /accounts/{account_id}/messages` can be read a page at a time with `limit` and `before`; in strict mode new passwords must be strong and repeated failed logins answer `429`. The Javalin edition ignores the paging parameters and always returns the full list.\n\n**New in 2.2 (Spring Boot edition only):** mentions are stored in their own indexed table when a post is saved or edited, so `GET /accounts/{account_id}/mentions` is a look-up and no longer searches every post.\n\n**New in 2.3 (Spring Boot edition only):** `GET /accounts/{account_id}/mentions` can be read a page at a time with `limit` and `before`, like the other lists; a username is one name whatever its capitals, for registering and for signing in; in strict mode a new username must be 3 to 30 letters, digits, dots, dashes or underscores. The database schema is created by versioned Flyway migrations, and the application runs on PostgreSQL as well as H2.\n\n**New in 2.4 (Spring Boot edition only):** an account has an email address. In strict mode a new account must give one, and can read but not post until the link mailed to it has been opened (`POST /email/verify`). A forgotten password is replaced through a mailed link (`POST /password/forgot`, `POST /password/reset`). An address is shown only to its own account (`GET /me`). A board can be **closed** (`BRIEF_BOARD=closed`; in 2.4 `BRIEF_INVITE_CODE`): creating an account then needs an invitation, and every `GET` of posts and members needs a login token. `GET /health` reports `email` and `board`, so a client knows which of this applies.\n\n**New in 2.5 (Spring Boot edition only):** newcomers to a closed board join through **invitation links** that the board owner (`BRIEF_OWNER_USERNAME`) mails (`POST /invitations`) or passes on (`POST /invitations/link`). The link opens the web app at `/?invite=<secret>`; `POST /invitations/lookup` tells who sent it, and `POST /register` with `\"invitation\"` uses it. A mailed invitation creates the account with its address already confirmed. The shared code of 2.4 is no longer asked for. A member can delete their account and posts (`POST /accounts/{account_id}/deletion`). `GET /me` reports `is_owner`.\n\n**New in 2.6:** no change to the API. The web app gains a Help Center (`/help/index.html`): plain pages about what Brief! is, getting started, pricing, an FAQ and the refund policy, public on a closed board like the Terms and Privacy pages.\n\n**New in 2.7 (Spring Boot edition only):** Brief! learns when a mail could not be delivered. Resend reports bounces and suppressed sends to `POST /webhooks/resend`, signed with `BRIEF_RESEND_WEBHOOK_SECRET`. `GET /me` reports `email_bounced`; for a day after a bounce the address is not mailed, and the requests that would mail it answer `422`. The owner's list of invitations shows `bounced` and `taken`. Confirmation and password links are used up in one database statement, so a link works once even when it is opened twice at the same moment.\n\n**New in 2.8 (Spring Boot edition only):** sessions are kept in the database. `POST /login` takes an optional `\"stay\": true` (\"Stay signed in on this device\"): the session then lasts 30 days from its last use, at most a year; without it, 12 hours. Signing out ends a session for good, also across restarts. `GET /sessions` lists where a member is signed in; `DELETE /sessions/{session_id}` and `POST /sessions/sign-out-others` end sessions. **Notifications:** with `BRIEF_VAPID_PUBLIC_KEY` and `BRIEF_VAPID_PRIVATE_KEY` set, a member's browser can subscribe (`POST /push/subscription`, with the server key from `GET /push/key`), and receives an encrypted Web Push notification (RFC 8030, 8291, 8292) when a post newly mentions them. `GET /health` reports `sessions` and `push`.\n\n**New in 2.9 (Spring Boot edition only):** a member looks after their own account. `POST /password/change` sets a new password with the current one: every other session ends and this one gets a new token. `POST /email/change` changes a confirmed address in two steps, so that a password alone cannot move an account: the current address approves (`POST /email/change/approval`, then `/email/change/approve` or `/email/change/deny`), then the new address confirms through `POST /email/verify`. `GET /me` adds `pending_email`, `pending_email_bounced` and `pending_email_step`; `GET /health` reports `account_changes`. A new password or a new address retires every link mailed before. 2.9.1 and 2.9.2 changed the web app only; the API is the same.\n\n**New in 3.0 (Spring Boot edition only):** boards. Every post, membership and invitation belongs to a board, and a member of one board cannot read, post to, mention or invite into another. The paths and the JSON are unchanged: each request works on the board of the signed-in caller, or on board 1 for a caller who is not signed in (an open board, or compat mode). A post of another board answers exactly as a post that does not exist: `GET /messages/{message_id}` and `DELETE` with an empty body, `PATCH` with `400`. `GET /accounts` lists the members of the caller's board; `GET /accounts/{account_id}` and `/mentions` answer `404` for someone who is not on it, and `/messages` an empty list. A post mentions only members of its own board, and whoever joins with an invitation joins the board it is for. Board 1 is the board that existed before 3.0: migration V8 put every account, post and invitation on it. In 3.0.0 only board 1 exists, and `BRIEF_OWNER_USERNAME` runs it."
   },
   "servers": [
     {
@@ -188,9 +188,9 @@
         "tags": [
           "accounts"
         ],
-        "summary": "List all members",
+        "summary": "List the members of the board",
         "operationId": "listAccounts",
-        "description": "Id and username only. Passwords are never included.\n\nOn a closed board (since 2.4, Spring Boot edition) this needs a login token; on an open board it is public.",
+        "description": "Id and username only. Passwords are never included.\n\nOn a closed board (since 2.4, Spring Boot edition) this needs a login token; on an open board it is public.\n\nSince 3.0 (Spring Boot edition): the members of the caller's board; a caller who is not signed in sees board 1.",
         "responses": {
           "200": {
             "description": "All accounts.",
@@ -270,7 +270,7 @@
             "description": "Closed board (since 2.4): no token, or one that is unknown or expired. Empty body."
           }
         },
-        "description": "On a closed board (since 2.4, Spring Boot edition) this needs a login token; on an open board it is public.",
+        "description": "On a closed board (since 2.4, Spring Boot edition) this needs a login token; on an open board it is public.\n\nSince 3.0 (Spring Boot edition): `404` for an account that is not on the caller's board.",
         "security": [
           {},
           {
@@ -351,7 +351,7 @@
             "description": "Closed board (since 2.4): no token, or one that is unknown or expired. Empty body."
           }
         },
-        "description": "Pages the same way as `GET /messages` when `limit` and/or `before` is sent (Spring Boot edition).\n\nOn a closed board (since 2.4, Spring Boot edition) this needs a login token; on an open board it is public.",
+        "description": "Pages the same way as `GET /messages` when `limit` and/or `before` is sent (Spring Boot edition).\n\nOn a closed board (since 2.4, Spring Boot edition) this needs a login token; on an open board it is public.\n\nSince 3.0 (Spring Boot edition): only posts on the caller's board; an empty list for someone who is not on it.",
         "security": [
           {},
           {
@@ -399,7 +399,7 @@
             "description": "Spring Boot edition, since 2.3. Return only mentions in posts with a smaller `message_id`. Pass the id of the last post of the previous page to get the next one."
           }
         ],
-        "description": "Posts written by other members that contain this member's username as a whole word, in any letter case, with or without a leading `@`. A member's own posts never count.\n\nWithout query parameters: every mention, oldest first.\n\nSpring Boot edition, since 2.3: with `limit` and/or `before`, one page, **newest first**, and an `X-Has-More` header, exactly like `GET /messages`. The web app reads 20 at a time. The Javalin edition ignores the parameters and returns the full list.\n\nSpring Boot edition, since 2.2: who a post mentions is worked out when the post is saved or edited and stored in a `mention` table, so this request is an indexed look-up. One consequence: a name typed before that member registered is not a mention. The Javalin edition searches every post at request time.\n\nOn a closed board (since 2.4, Spring Boot edition) this needs a login token; on an open board it is public.",
+        "description": "Posts written by other members that contain this member's username as a whole word, in any letter case, with or without a leading `@`. A member's own posts never count.\n\nWithout query parameters: every mention, oldest first.\n\nSpring Boot edition, since 2.3: with `limit` and/or `before`, one page, **newest first**, and an `X-Has-More` header, exactly like `GET /messages`. The web app reads 20 at a time. The Javalin edition ignores the parameters and returns the full list.\n\nSpring Boot edition, since 2.2: who a post mentions is worked out when the post is saved or edited and stored in a `mention` table, so this request is an indexed look-up. One consequence: a name typed before that member registered is not a mention. The Javalin edition searches every post at request time.\n\nOn a closed board (since 2.4, Spring Boot edition) this needs a login token; on an open board it is public.\n\nSince 3.0 (Spring Boot edition): only posts on the caller's board; `404` for someone who is not on it.",
         "responses": {
           "200": {
             "description": "The mentioning messages: all of them oldest first, or one page newest first. An empty list if there are none.",
@@ -484,7 +484,7 @@
             "description": "Closed board (since 2.4): no token, or one that is unknown or expired. Empty body."
           }
         },
-        "description": "Without parameters: every post, oldest first (the original contract).\n\nWith `limit` and/or `before` (Spring Boot edition): one page, **newest first**, and an `X-Has-More` response header. To walk the whole list, call with `limit`, then repeat with `before` set to the `message_id` of the last post you received, until `X-Has-More` is `false`.\n\nOn a closed board (since 2.4, Spring Boot edition) this needs a login token; on an open board it is public.",
+        "description": "Without parameters: every post, oldest first (the original contract).\n\nWith `limit` and/or `before` (Spring Boot edition): one page, **newest first**, and an `X-Has-More` response header. To walk the whole list, call with `limit`, then repeat with `before` set to the `message_id` of the last post you received, until `X-Has-More` is `false`.\n\nOn a closed board (since 2.4, Spring Boot edition) this needs a login token; on an open board it is public.\n\nSince 3.0 (Spring Boot edition): the posts of the caller's board; a caller who is not signed in reads board 1.",
         "parameters": [
           {
             "name": "limit",
@@ -526,7 +526,7 @@
             "bearerAuth": []
           }
         ],
-        "description": "The text must not be blank and must be at most 255 characters, and `posted_by` must be a real account. In strict mode `posted_by` must be the signed-in account. If `time_posted_epoch` is 0 or missing, the server uses the current time.",
+        "description": "The text must not be blank and must be at most 255 characters, and `posted_by` must be a real account. In strict mode `posted_by` must be the signed-in account. If `time_posted_epoch` is 0 or missing, the server uses the current time.\n\nSince 3.0 (Spring Boot edition): the post goes on the caller's board, and `posted_by` must be a member of it (else `400`). It mentions only members of that board.",
         "requestBody": {
           "required": true,
           "content": {
@@ -601,7 +601,7 @@
             "description": "Closed board (since 2.4): no token, or one that is unknown or expired. Empty body."
           }
         },
-        "description": "On a closed board (since 2.4, Spring Boot edition) this needs a login token; on an open board it is public.",
+        "description": "On a closed board (since 2.4, Spring Boot edition) this needs a login token; on an open board it is public.\n\nSince 3.0 (Spring Boot edition): a post of another board answers as one that does not exist.",
         "security": [
           {},
           {
@@ -664,7 +664,8 @@
           "403": {
             "description": "Strict mode: the message belongs to someone else. Since 2.4 also: the account's email address is not confirmed yet. Empty body."
           }
-        }
+        },
+        "description": "Since 3.0 (Spring Boot edition): a post of another board answers as one that does not exist."
       },
       "delete": {
         "tags": [
@@ -688,7 +689,7 @@
             "example": 1
           }
         ],
-        "description": "Idempotent: deleting a message that is already gone is not an error.",
+        "description": "Idempotent: deleting a message that is already gone is not an error.\n\nSince 3.0 (Spring Boot edition): a post of another board answers as one that does not exist.",
         "responses": {
           "200": {
             "description": "The deleted message, or an empty body if it did not exist.",
@@ -961,7 +962,7 @@
             "bearerAuth": []
           }
         ],
-        "description": "Since 2.5 (Spring Boot edition). For the board owner (`BRIEF_OWNER_USERNAME`) only; needs a token in every mode. Mails a link that works once, for 7 days (`BRIEF_INVITATION_DAYS`). An earlier unused invitation to the same address stops working.",
+        "description": "Since 2.5 (Spring Boot edition). For the board owner (`BRIEF_OWNER_USERNAME`) only; needs a token in every mode. Mails a link that works once, for 7 days (`BRIEF_INVITATION_DAYS`). An earlier unused invitation to the same address stops working.\n\nSince 3.0: the invitation is for the owner's board (board 1); whoever joins with it becomes a member of that board.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1014,7 +1015,7 @@
             "bearerAuth": []
           }
         ],
-        "description": "Since 2.5 (Spring Boot edition). For the board owner (`BRIEF_OWNER_USERNAME`) only; needs a token in every mode. Newest first. The secrets are never shown again.",
+        "description": "Since 2.5 (Spring Boot edition). For the board owner (`BRIEF_OWNER_USERNAME`) only; needs a token in every mode. Newest first. The secrets are never shown again.\n\nSince 3.0: only the invitations of the caller's board.",
         "responses": {
           "200": {
             "description": "The invitations.",
@@ -1682,7 +1683,7 @@
             "bearerAuth": []
           }
         ],
-        "description": "2.9. Asks for the current password. Every other session of the account ends, and every token from before 2.8; this session's token is replaced: the answer carries a new one in `x-auth-token`. The confirmed address is told. A change of address not yet finished is cancelled, and every link mailed before (a password link, the links of a change of address) stops working. Wrong current passwords are counted together with sign-ins.",
+        "description": "2.9. Asks for the current password. Every other session of the account ends, and every token from before 2.8; this session's token is replaced: the answer carries a new one in `x-auth-token`. The confirmed address is told. Wrong current passwords are counted together with sign-ins. A pending change of address is cancelled, and every link mailed before stops working.",
         "requestBody": {
           "required": true,
           "content": {

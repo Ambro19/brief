@@ -25,6 +25,8 @@ import java.util.List;
  *   and rows that mention the member   deleted by the database (on delete cascade, V2)
  *   its emailed links (account_token)  deleted by the database (on delete cascade, V3)
  *   invitations it sent                deleted by the database (on delete cascade, V4)
+ *   its board memberships              deleted by the database (on delete cascade, V8)
+ *   its posts on every board           deleted here (3.0.0: findByPostedBy is not limited to one board)
  *   a bounce report on its address     deleted here (2.7)
  *   invitations it was created with    deleted here: a mailed one holds the member's address
  *                                      (until the review of 2.5.0 the row stayed, with used_by

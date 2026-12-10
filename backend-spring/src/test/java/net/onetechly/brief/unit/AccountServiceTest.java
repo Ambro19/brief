@@ -10,7 +10,9 @@ import net.onetechly.brief.exception.BadRequestException;
 import net.onetechly.brief.exception.ForbiddenException;
 import net.onetechly.brief.exception.NotFoundException;
 import net.onetechly.brief.exception.UnauthorizedException;
+import net.onetechly.brief.entity.BoardMember;
 import net.onetechly.brief.repository.AccountRepository;
+import net.onetechly.brief.repository.BoardMemberRepository;
 import net.onetechly.brief.security.AuthMode;
 import net.onetechly.brief.security.BoardAccess;
 import net.onetechly.brief.security.BoardOwner;
@@ -49,10 +51,12 @@ class AccountServiceTest {
     private AccountEmailService emailService;
     private InvitationService invitations;
     private AccountService service;
+    private BoardMemberRepository members;
 
     @BeforeEach
     void setUp() {
         accounts = mock(AccountRepository.class);
+        members = mock(BoardMemberRepository.class);
         emailService = mock(AccountEmailService.class);
         invitations = mock(InvitationService.class);
         when(invitations.usable(any())).thenReturn(Optional.empty());
@@ -65,7 +69,7 @@ class AccountServiceTest {
         AuthMode authMode = new AuthMode(mode);
         return new AccountService(accounts, new UsernamePolicy(authMode), new PasswordPolicy(authMode),
                 new EmailPolicy(authMode), new BoardAccess(authMode, board, ""), emailService,
-                invitations, new BoardOwner("AmbroLum"), bounces);
+                invitations, new BoardOwner("AmbroLum"), bounces, members);
     }
 
     /**
@@ -283,14 +287,24 @@ class AccountServiceTest {
 
     @Test
     void publicDirectoryNeverContainsPasswords() {
-        when(accounts.findAllByOrderByAccountIdAsc())
+        when(accounts.findMembersOf(1))
                 .thenReturn(List.of(existing(1, "ambroise", "hash-1"), existing(2, "john", "hash-2")));
-        when(accounts.findById(2)).thenReturn(Optional.of(existing(2, "john", "hash-2")));
-        when(accounts.findById(99)).thenReturn(Optional.empty());
+        when(accounts.findMemberOf(2, 1)).thenReturn(Optional.of(existing(2, "john", "hash-2")));
+        when(accounts.findMemberOf(99, 1)).thenReturn(Optional.empty());
 
-        assertEquals(List.of(new PublicAccount(1, "ambroise"), new PublicAccount(2, "john")), service.listPublicAccounts());
-        assertEquals(new PublicAccount(2, "john"), service.getPublicAccount(2));
-        assertThrows(NotFoundException.class, () -> service.getPublicAccount(99));
+        assertEquals(List.of(new PublicAccount(1, "ambroise"), new PublicAccount(2, "john")), service.listPublicAccounts(1));
+        assertEquals(new PublicAccount(2, "john"), service.getPublicAccount(1, 2));
+        assertThrows(NotFoundException.class, () -> service.getPublicAccount(1, 99));
+    }
+
+    @Test
+    void theDirectoryIsTheBoardsMembersOnly() {
+        // 3.0.0: john exists, but on board 2; board 1 does not know him.
+        when(accounts.findMembersOf(1)).thenReturn(List.of(existing(1, "ambroise", "hash-1")));
+        when(accounts.findMemberOf(2, 1)).thenReturn(Optional.empty());
+
+        assertEquals(List.of(new PublicAccount(1, "ambroise")), service.listPublicAccounts(1));
+        assertThrows(NotFoundException.class, () -> service.getPublicAccount(1, 2));
     }
 
     // ---- email and the invitation code (2.4) ----
@@ -360,7 +374,7 @@ class AccountServiceTest {
     void aMailedInvitationGivesTheAccountItsAddressAlreadyConfirmed() {
         AccountService closed = serviceFor("strict", "closed");
         savingAssignsId(5);
-        Invitation mailed = new Invitation(1, "maya@example.test", "hash", 999_000L, 2_000_000L);
+        Invitation mailed = new Invitation(1, 1, "maya@example.test", "hash", 999_000L, 2_000_000L);
         when(invitations.usable("good")).thenReturn(Optional.of(mailed));
 
         // the address may be left out: the invitation names it
@@ -379,7 +393,7 @@ class AccountServiceTest {
     void aMailedInvitationRefusesAnotherAddress() {
         AccountService closed = serviceFor("strict", "closed");
         savingAssignsId(8);
-        when(invitations.usable("good")).thenReturn(Optional.of(new Invitation(1, "maya@example.test", "hash", 1L, 2_000_000L)));
+        when(invitations.usable("good")).thenReturn(Optional.of(new Invitation(1, 1, "maya@example.test", "hash", 1L, 2_000_000L)));
 
         assertThrows(BadRequestException.class, () -> closed.register(new Registration("Maya", "secret12", "other@example.test", "good")));
         assertDoesNotThrow(() -> closed.register(new Registration("Maya", "secret12", " MAYA@example.test ", "good")),
@@ -390,7 +404,7 @@ class AccountServiceTest {
     void aPassedOnInvitationLinkStillNeedsTheAddressConfirmed() {
         AccountService closed = serviceFor("strict", "closed");
         savingAssignsId(6);
-        Invitation link = new Invitation(1, null, "hash", 1L, 2_000_000L);
+        Invitation link = new Invitation(1, 1, null, "hash", 1L, 2_000_000L);
         when(invitations.usable("link")).thenReturn(Optional.of(link));
 
         assertThrows(BadRequestException.class, () -> closed.register(new Registration("Ben", "secret12", null, "link")),
@@ -409,5 +423,41 @@ class AccountServiceTest {
         savingAssignsId(7);
         assertThrows(ForbiddenException.class, () -> service.register(new Registration("Ada", "secret12", "ada@example.test", "stale")));
         assertDoesNotThrow(() -> service.register(Registration.of("Ada", "secret12", "ada@example.test")));
+    }
+
+    // ---- boards (3.0.0) ----
+
+    /** The board the one membership saved during a registration is for. */
+    private int boardJoined() {
+        ArgumentCaptor<BoardMember> saved = ArgumentCaptor.forClass(BoardMember.class);
+        verify(members).save(saved.capture());
+        return saved.getValue().getBoardId();
+    }
+
+    @Test
+    void withoutAnInvitationANewMemberJoinsBoardOne() {
+        savingAssignsId(7);
+        service.register(Registration.of("Ada", "secret12", "ada@example.test"));
+
+        assertEquals(1, boardJoined());
+    }
+
+    @Test
+    void withAnInvitationANewMemberJoinsTheBoardItIsFor() {
+        AccountService closed = serviceFor("strict", "closed");
+        savingAssignsId(9);
+        when(invitations.usable("good")).thenReturn(Optional.of(new Invitation(2, 1, "maya@example.test", "hash", 1L, 2_000_000L)));
+
+        closed.register(new Registration("Maya", "secret12", null, "good"));
+
+        assertEquals(2, boardJoined(), "the invitation is for board 2, so that is the board Maya is on");
+    }
+
+    @Test
+    void aRefusedRegistrationJoinsNoBoard() {
+        when(accounts.findByUsernameKey("ambroise")).thenReturn(Optional.of(existing(1, "ambroise", "x")));
+
+        assertThrows(BadRequestException.class, () -> service.register(registration("ambroise", "another1")));
+        verify(members, never()).save(any(BoardMember.class));
     }
 }
