@@ -13,9 +13,15 @@ import net.onetechly.brief.exception.TooManyRequestsException;
 import net.onetechly.brief.mail.AccountMails;
 import net.onetechly.brief.mail.LogMailer;
 import net.onetechly.brief.mail.Mail;
+import org.mockito.ArgumentCaptor;
+import net.onetechly.brief.entity.Board;
+import net.onetechly.brief.entity.BoardMember;
 import net.onetechly.brief.repository.AccountRepository;
+import net.onetechly.brief.repository.BoardMemberRepository;
+import net.onetechly.brief.repository.BoardRepository;
 import net.onetechly.brief.repository.InvitationRepository;
 import net.onetechly.brief.security.BoardOwner;
+import net.onetechly.brief.security.BoardOwnership;
 import net.onetechly.brief.service.InvitationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,7 +58,7 @@ class InvitationServiceTest {
 
     private static final int OWNER = 1;
     private static final int MEMBER = 2;
-    /** The board of every invitation below (3.0.0); OTHER is a board the owner does not run. */
+    /** The board of every invitation below (3.0.0); OTHER is a board the owner of BOARD does not run. */
     private static final int BOARD = 1;
     private static final int OTHER = 2;
 
@@ -61,16 +67,21 @@ class InvitationServiceTest {
     private final LogMailer mailbox = new LogMailer();
     private InvitationRepository table;
     private AccountRepository accounts;
+    private BoardRepository boards;
+    private BoardMemberRepository members;
     private InvitationService service;
 
     @BeforeEach
     void setUp() throws Exception {
         table = mock(InvitationRepository.class);
         accounts = mock(AccountRepository.class);
+        boards = mock(BoardRepository.class);
+        members = mock(BoardMemberRepository.class);
         stored(OWNER, "AmbroLum", null);
-        stored(MEMBER, "Gilberto", "gil@example.test");
+        Account gilberto = stored(MEMBER, "Gilberto", "gil@example.test");
         when(accounts.findByEmail(anyString())).thenReturn(Optional.empty());
-        when(accounts.findByEmail("gil@example.test")).thenReturn(Optional.of(new Account("Gilberto", "h")));
+        when(accounts.findByEmail("gil@example.test")).thenReturn(Optional.of(gilberto));
+        when(members.existsByBoardIdAndAccountId(BOARD, MEMBER)).thenReturn(true);   // Gilberto is on board 1
 
         int[] nextId = {1};
         Field id = Invitation.class.getDeclaredField("invitationId");
@@ -122,17 +133,24 @@ class InvitationServiceTest {
         doAnswer(call -> rows.removeIf(row -> !row.isUsed() && row.getExpiresAt() < (Long) call.getArgument(0)))
                 .when(table).deleteByUsedAtIsNullAndExpiresAtLessThan(anyLong());
 
-        service = new InvitationService(table, accounts, new AccountMails(mailbox, "https://brief.example"),
-                new BoardOwner("ambrolum"), new EmailBounces(bounceTable, now::get), 7, now::get);
+        service = serviceRunBy("ambrolum");
     }
 
-    private void stored(int id, String username, String email) {
+    /** The service, with board 1 run by the member this setting names (BRIEF_OWNER_USERNAME). */
+    private InvitationService serviceRunBy(String firstBoardOwner) {
+        return new InvitationService(table, accounts, new AccountMails(mailbox, "https://brief.example"),
+                new BoardOwnership(new BoardOwner(firstBoardOwner), boards, accounts), members, boards,
+                new EmailBounces(bounceTable, now::get), 7, now::get);
+    }
+
+    private Account stored(int id, String username, String email) {
         Account account = new Account(username, "hash");
         account.setAccountId(id);
         if (email != null) {
             account.setEmail(email);
         }
         when(accounts.findById(id)).thenReturn(Optional.of(account));
+        return account;
     }
 
     /** The secret of the newest invitation mailed to this address. */
@@ -296,8 +314,7 @@ class InvitationServiceTest {
         String secret = secretMailedTo("maya@example.test");
         assertTrue(service.usable(secret).isPresent());
 
-        InvitationService afterHandover = new InvitationService(table, accounts, new AccountMails(mailbox, "https://brief.example"),
-                new BoardOwner("Gilberto"), new EmailBounces(bounceTable, now::get), 7, now::get);
+        InvitationService afterHandover = serviceRunBy("Gilberto");
         assertTrue(afterHandover.usable(secret).isEmpty(), "AmbroLum no longer runs the board");
         assertTrue(afterHandover.lookup(secret).isEmpty());
     }
@@ -367,5 +384,140 @@ class InvitationServiceTest {
 
         assertTrue(rows.contains(elsewhere), "an invitation to another board is a different invitation");
         assertEquals(2, rows.size());
+    }
+
+    // ---- boards of their own (3.1.0) ----
+
+    private static final int ZOE = 3;
+
+    /** Board OTHER is "Team", run by Gilberto (MEMBER), who is its only member so far. */
+    private void gilbertoRunsTeam() {
+        when(boards.findById(OTHER)).thenReturn(Optional.of(new Board("Team", MEMBER, 1L)));
+        when(members.existsByBoardIdAndAccountId(OTHER, MEMBER)).thenReturn(true);
+    }
+
+    @Test
+    void theOwnerOfACreatedBoardInvitesOntoIt() {
+        gilbertoRunsTeam();
+
+        InvitationView view = service.invite(OTHER, MEMBER, "zoe@example.test");
+
+        assertEquals("pending", view.status());
+        assertEquals(OTHER, rows.get(0).getBoardId());
+        Mail mail = mailbox.lastTo("zoe@example.test");
+        assertEquals("Gilberto invited you to a board on Brief!", mail.subject(), "no board name in the subject");
+        assertTrue(mail.text().contains("Gilberto has invited you to \"Team\" on Brief!"), mail.text());
+        assertTrue(mail.text().contains("To create your account"), mail.text());
+        assertTrue(service.lookup(secretMailedTo("zoe@example.test")).map(info -> info.board().equals("Team")).orElse(false));
+        // and the owner of board 1 is nobody special on it
+        assertThrows(ForbiddenException.class, () -> service.invite(OTHER, OWNER, "ben@example.test"));
+        assertThrows(ForbiddenException.class, () -> service.list(OTHER, OWNER));
+    }
+
+    @Test
+    void someoneWithAnAccountOnAnotherBoardIsAskedToSignInAndJoin() {
+        gilbertoRunsTeam();
+        Account zoe = stored(ZOE, "Zoe", "zoe@example.test");
+        zoe.setEmailVerifiedAt(1L);
+        when(accounts.findByEmail("zoe@example.test")).thenReturn(Optional.of(zoe));   // Zoe is on board 1 only
+
+        service.invite(OTHER, MEMBER, "zoe@example.test");
+
+        Mail mail = mailbox.lastTo("zoe@example.test");
+        assertTrue(mail.text().contains("You already have an account"), mail.text());
+        assertFalse(mail.text().contains("already confirmed"), mail.text());
+        assertTrue(service.lookup(secretMailedTo("zoe@example.test")).orElseThrow().hasAccount());
+        // ...but a member of the board itself is still refused
+        assertThrows(BadRequestException.class, () -> service.invite(BOARD, OWNER, "gil@example.test"));
+    }
+
+    @Test
+    void aSignedInMemberAcceptsAnInvitationMailedToTheirConfirmedAddress() {
+        gilbertoRunsTeam();
+        Account zoe = stored(ZOE, "Zoe", "zoe@example.test");
+        zoe.setEmailVerifiedAt(1L);
+        when(accounts.findByEmail("zoe@example.test")).thenReturn(Optional.of(zoe));
+        service.invite(OTHER, MEMBER, "zoe@example.test");
+
+        assertEquals(OTHER, service.accept(secretMailedTo("zoe@example.test"), ZOE));
+
+        ArgumentCaptor<BoardMember> joined = ArgumentCaptor.forClass(BoardMember.class);
+        verify(members).save(joined.capture());
+        assertEquals(OTHER, joined.getValue().getBoardId());
+        assertEquals(ZOE, joined.getValue().getAccountId());
+        assertTrue(rows.get(0).isUsed(), "an invitation works once");
+        assertThrows(BadRequestException.class, () -> service.accept(secretMailedTo("zoe@example.test"), ZOE));
+    }
+
+    @Test
+    void aMailedInvitationIsForItsInboxOnly() {
+        gilbertoRunsTeam();
+        Account zoe = stored(ZOE, "Zoe", "zoe@example.test");   // address not confirmed
+        service.invite(OTHER, MEMBER, "maya@example.test");
+        String secret = secretMailedTo("maya@example.test");
+
+        assertThrows(ForbiddenException.class, () -> service.accept(secret, ZOE), "Zoe is not maya@example.test");
+        service.invite(OTHER, MEMBER, "zoe@example.test");
+        assertThrows(ForbiddenException.class, () -> service.accept(secretMailedTo("zoe@example.test"), ZOE),
+                "Zoe has not confirmed that address");
+        verify(members, never()).save(any(BoardMember.class));
+        assertNotNull(zoe);
+    }
+
+    @Test
+    void aLinkToPassOnWorksForWhoeverHoldsIt() {
+        gilbertoRunsTeam();
+        stored(ZOE, "Zoe", null);
+        String link = service.createLink(OTHER, MEMBER).link();
+        String secret = link.substring(link.indexOf("/?invite=") + "/?invite=".length());
+
+        assertEquals(OTHER, service.accept(secret, ZOE));
+        verify(members).save(any(BoardMember.class));
+    }
+
+    @Test
+    void acceptingABoardOneIsAlreadyOnChangesNothing() {
+        gilbertoRunsTeam();
+        String link = service.createLink(OTHER, MEMBER).link();
+        String secret = link.substring(link.indexOf("/?invite=") + "/?invite=".length());
+
+        assertEquals(OTHER, service.accept(secret, MEMBER));   // Gilberto runs it, so he is on it
+
+        verify(members, never()).save(any(BoardMember.class));
+        assertFalse(rows.get(0).isUsed(), "the link stays for someone who needs it");
+    }
+
+    @Test
+    void anInvitationStopsWorkingWhenItsSenderNoLongerRunsTheBoard() {
+        gilbertoRunsTeam();
+        service.invite(OTHER, MEMBER, "zoe@example.test");
+        String secret = secretMailedTo("zoe@example.test");
+        assertTrue(service.usable(secret).isPresent());
+
+        when(boards.findById(OTHER)).thenReturn(Optional.of(new Board("Team", ZOE, 1L)));   // someone else runs it now
+
+        assertTrue(service.usable(secret).isEmpty());
+    }
+
+    @Test
+    void anAddressWhoseAccountIsNotConfirmedIsNotToldToSignIn() {
+        // Only an account with that address confirmed could accept, so the mail does not promise it.
+        gilbertoRunsTeam();
+        Account zoe = stored(ZOE, "Zoe", "zoe@example.test");
+        when(accounts.findByEmail("zoe@example.test")).thenReturn(Optional.of(zoe));
+
+        service.invite(OTHER, MEMBER, "zoe@example.test");
+
+        assertFalse(mailbox.lastTo("zoe@example.test").text().contains("You already have an account"));
+        assertFalse(service.lookup(secretMailedTo("zoe@example.test")).orElseThrow().hasAccount());
+    }
+
+    @Test
+    void theOwnerOfACreatedBoardSendsFewerInvitationsADay() {
+        gilbertoRunsTeam();
+        for (int i = 0; i < InvitationService.CREATED_BOARD_DAILY_LIMIT; i++) {
+            service.createLink(OTHER, MEMBER);
+        }
+        assertThrows(TooManyRequestsException.class, () -> service.createLink(OTHER, MEMBER));
     }
 }

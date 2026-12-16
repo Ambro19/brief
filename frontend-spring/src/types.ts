@@ -112,6 +112,20 @@ export interface InvitationInfo {
   /** The address it was mailed to; null for a link that was passed on by other means. */
   email: string | null;
   expires_at: number;
+  /** 3.1: the name of the board it is for. Missing from older servers. */
+  board?: string;
+  /** 3.1: the address it was mailed to already has an account: sign in and join, do not register. */
+  has_account?: boolean;
+}
+
+/** A board the signed-in member is on (GET /boards, 3.1). */
+export interface BoardSummary {
+  board_id: number;
+  name: string;
+  /** The member runs it: may invite onto it. */
+  is_owner: boolean;
+  /** Everyone on it, the member included. */
+  members: number;
 }
 
 /** An invitation as the board owner sees it in the list (GET /invitations, 2.5). */

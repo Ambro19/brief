@@ -155,7 +155,7 @@ class PushNotificationsTest {
         JsonNode content = mapper.readTree(delivery.payload());
         assertEquals("Gilberto mentioned you", content.get("title").asText());
         assertEquals("Hey Mayayo, welcome to Brief!", content.get("body").asText(), "on one line");
-        assertEquals("/#/mentions", content.get("url").asText());
+        assertEquals("/?board=1#/mentions", content.get("url").asText()); // 3.1.0: the board is always named
         assertEquals(9, content.get("message_id").asInt());
 
         // What the push service would carry: only the browser can read it.
@@ -352,5 +352,13 @@ class PushNotificationsTest {
         assertTrue(push.isSubscribed(3, 11, "https://fcm.googleapis.com/fcm/send/laptop"));
         assertFalse(push.isSubscribed(3, 12, "https://fcm.googleapis.com/fcm/send/laptop"),
                 "the same member signed in again: this sign-in has not turned them on");
+    }
+
+    @Test
+    void aTapOnAMentionOpensTheBoardOfThePost() {
+        // 3.1.0: every board is named, board 1 too, so the app lands on the board of the post.
+        assertEquals("/?board=1#/mentions", PushNotifications.mentionsUrl(1));
+        assertEquals("/#/mentions", PushNotifications.mentionsUrl(null));
+        assertEquals("/?board=7#/mentions", PushNotifications.mentionsUrl(7));
     }
 }

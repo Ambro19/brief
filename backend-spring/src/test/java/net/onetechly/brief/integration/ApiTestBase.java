@@ -118,10 +118,15 @@ public abstract class ApiTestBase {
     // 3.0.0 has no endpoint that creates a board (3.1.0 adds it), so the tests make one the way
     // 3.1.0 will: a row in board, and members moved onto it in board_member.
 
-    /** Creates a board and returns its id (2 for the first one a test makes). */
+    /** Creates a board nobody runs and returns its id (2 for the first one a test makes). */
     protected int createBoard(String name) {
         jdbc.update("insert into board (name, created_at) values (?, ?)", name, 1796860800L);
         return jdbc.queryForObject("select max(board_id) from board", Integer.class);
+    }
+
+    /** The header that chooses a board (3.1.0), for send(..., onBoard(id)). */
+    protected static Map<String, String> onBoard(int boardId) {
+        return Map.of("X-Brief-Board", String.valueOf(boardId));
     }
 
     /** Moves an account from whatever board it is on to this one. */

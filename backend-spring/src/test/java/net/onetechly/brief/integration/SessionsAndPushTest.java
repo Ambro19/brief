@@ -300,7 +300,7 @@ class SessionsAndPushTest extends ApiTestBase {
         JsonNode notification = read(pushed);
         assertEquals("gilberto mentioned you", notification.get("title").asText());
         assertEquals("Welcome @Mayayo, glad you made it", notification.get("body").asText());
-        assertEquals("/#/mentions", notification.get("url").asText());
+        assertEquals("/?board=1#/mentions", notification.get("url").asText()); // 3.1.0: the board is always named
         assertEquals(2, notification.get("message_id").asInt());
     }
 

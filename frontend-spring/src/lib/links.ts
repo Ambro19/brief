@@ -51,3 +51,22 @@ export function looksLikeEmail(text: string): boolean {
   if (address.length > 254 || address.includes("..")) return false;
   return /^[^\s@<>,;"\\]+@[^\s@<>,;"\\]+\.[^\s@<>,;"\\.]+$/.test(address);
 }
+
+/**
+ * 3.1: a mention notification of a board other than board 1 opens the app at /?board=<id>#/mentions.
+ * Reads the board id, takes it out of the address bar, and returns it; null if there is none.
+ */
+export function takeBoardParam(): number | null {
+  try {
+    const query = new URLSearchParams(window.location.search);
+    const value = query.get("board");
+    if (value === null) return null;
+    query.delete("board");
+    const rest = query.toString();
+    window.history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : "") + window.location.hash);
+    const id = Number(value);
+    return Number.isInteger(id) && id > 0 ? id : null;
+  } catch {
+    return null;
+  }
+}

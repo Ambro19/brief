@@ -654,14 +654,13 @@ class ContractTest extends ApiTestBase {
     }
 
     @Test
-    void aPostFromAVersionThatKnowsNoBoardsLandsOnBoardOne() {
-        // While Render deploys, 2.9.2 keeps serving next to 3.0.0 and writes rows without board_id.
-        // The default of V8 puts them on board 1 instead of failing (independent review of 3.0.0).
-        jdbc.update("insert into message (posted_by, message_text, time_posted_epoch) values (?, ?, ?)", 1, "from 2.9.2", 1700000000L);
-        jdbc.update("insert into invitation (inviter_id, token_hash, created_at, expires_at) values (1, 'hash-from-292', 1, 2)");
-
-        assertEquals(1, jdbc.queryForObject("select board_id from message where message_text = 'from 2.9.2'", Integer.class));
-        assertEquals(1, jdbc.queryForObject("select board_id from invitation where token_hash = 'hash-from-292'", Integer.class));
+    void sinceVersionNineAPostOrAnInvitationMustNameItsBoard() {
+        // 3.1.0, migration V9: the default of V8 (for the minutes of the 3.0.0 deploy) is gone.
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "insert into message (posted_by, message_text, time_posted_epoch) values (?, ?, ?)", 1, "no board", 1700000000L));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "insert into invitation (inviter_id, token_hash, created_at, expires_at) values (1, 'hash-no-board', 1, 2)"));
+        assertEquals(1, jdbc.queryForObject("select count(*) from message", Integer.class));
     }
 
     @Test

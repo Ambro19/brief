@@ -31,4 +31,10 @@ public record Profile(
                    boolean isOwner, boolean emailBounced) {
         this(accountId, username, email, emailVerified, canPost, isOwner, emailBounced, null, false, null);
     }
+
+    /** The same profile with is_owner answered for another board (3.1.0: the board of the request). */
+    public Profile withOwner(boolean owner) {
+        return new Profile(accountId, username, email, emailVerified, canPost, owner, emailBounced,
+                pendingEmail, pendingEmailBounced, pendingEmailStep);
+    }
 }

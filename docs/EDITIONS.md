@@ -186,6 +186,15 @@ Read-time search versus write-time index:
 
 The Javalin edition has one board, as before.
 
+## Added in 3.1 (Spring Boot edition only)
+
+| Feature | Where | The idea |
+|---|---|---|
+| Choosing a board per request | `security/CurrentBoard`, header `X-Brief-Board` | The client says which board it means on every request, and the server checks membership each time: no server-side "current board" to get out of step |
+| One answer to "who runs this board?" | `security/BoardOwnership` | Board 1 from the setting, other boards from `owner_id`; invitations, the profile and deletion all ask it |
+| Joining with an existing account | `InvitationService.accept` | One address, one account, many boards: a mailed invitation joins the account whose confirmed address it is |
+| Starting the web app afresh on another board | `main.tsx` (`key` on App) | A new key gives a new component tree: nothing from the old board can leak into the new one |
+
 ## What the Spring edition does not have yet
 
 - springdoc-openapi to generate the API description from the code

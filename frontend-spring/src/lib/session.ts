@@ -108,21 +108,29 @@ export function saveStayChoice(stay: boolean): void {
 }
 
 /**
- * The newest mention this account has already looked at (a message id; 0 = none yet).
+ * 3.1: mentions are read one board at a time, so "read up to here" is kept per board. Board 1 keeps
+ * the key of 2.2, so nothing a member had read becomes unread when 3.1 arrives.
+ */
+function seenKey(accountId: number, boardId: number | null): string {
+  return boardId === null || boardId === 1 ? `brief.mentionsSeen.${accountId}` : `brief.mentionsSeen.${accountId}.${boardId}`;
+}
+
+/**
+ * The newest mention this account has already looked at on a board (a message id; 0 = none yet).
  * Kept in localStorage, so it survives closing the tab: a mention you have read stays read.
  */
-export function loadSeenMentionId(accountId: number): number {
+export function loadSeenMentionId(accountId: number, boardId: number | null = null): number {
   try {
-    const value = Number(window.localStorage.getItem(`brief.mentionsSeen.${accountId}`));
+    const value = Number(window.localStorage.getItem(seenKey(accountId, boardId)));
     return Number.isFinite(value) && value > 0 ? value : 0;
   } catch {
     return 0;
   }
 }
 
-export function saveSeenMentionId(accountId: number, messageId: number): void {
+export function saveSeenMentionId(accountId: number, messageId: number, boardId: number | null = null): void {
   try {
-    window.localStorage.setItem(`brief.mentionsSeen.${accountId}`, String(messageId));
+    window.localStorage.setItem(seenKey(accountId, boardId), String(messageId));
   } catch {
     /* without storage, mentions simply show as new again after a reload */
   }
@@ -146,5 +154,27 @@ export function savePushOfferAnswered(accountId: number): void {
     window.localStorage.setItem(`brief.pushOffer.${accountId}`, "answered");
   } catch {
     /* see pushOfferAnswered */
+  }
+}
+
+/**
+ * 3.1: the board a member last chose on this device, or null for "let the server choose" (their
+ * first board). Kept in localStorage per member, so the app reopens on the same board.
+ */
+export function loadBoardChoice(accountId: number): number | null {
+  try {
+    const value = Number(window.localStorage.getItem(`brief.board.${accountId}`));
+    return Number.isInteger(value) && value > 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveBoardChoice(accountId: number, boardId: number | null): void {
+  try {
+    if (boardId === null) window.localStorage.removeItem(`brief.board.${accountId}`);
+    else window.localStorage.setItem(`brief.board.${accountId}`, String(boardId));
+  } catch {
+    /* storage refused (private mode): the app then opens on the member's first board */
   }
 }

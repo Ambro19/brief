@@ -3,8 +3,6 @@ package net.onetechly.brief.integration;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import net.onetechly.brief.service.BoardMembershipRepair;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import java.net.http.HttpResponse;
@@ -45,9 +43,6 @@ class BoardIsolationTest extends ApiTestBase {
     private static final int OWNER = 1;
     private static final int ALICE = 2;
     private static final int BOB = 3;
-
-    @Autowired
-    private BoardMembershipRepair repair;
 
     private int secondBoard;
     private String alice;   // login tokens
@@ -197,49 +192,14 @@ class BoardIsolationTest extends ApiTestBase {
         String owner = loginToken("testuser1", "password");
         assertEquals(200, send("POST", "/invitations", emailJson("carol@example.test"), owner).statusCode());
         String secret = secretMailedTo("carol@example.test", "invite");
-        // No API call makes such an invitation in 3.0.0; this one is moved to board 2 by hand.
-        // BRIEF_OWNER_USERNAME runs board 1, so its invitations count only for board 1 (independent review).
+        // This one is moved to board 2 by hand. Board 2 was made in SQL and has no owner (3.1.0:
+        // owner_id empty), so nobody runs it: an invitation counts only when its sender runs its board.
         jdbc.update("update invitation set board_id = ? where email = ?", secondBoard, "carol@example.test");
 
         assertEquals(400, send("POST", "/invitations/lookup", tokenJson(secret), null).statusCode());
         assertEquals(403, send("POST", "/register", registrationJson("carol", "secret12", null, secret), null).statusCode());
         assertEquals(0, jdbc.queryForObject("select count(*) from account where username = 'carol'", Integer.class));
-        // (That a newcomer joins the board of their invitation is AccountServiceTest's: 3.1.0 makes it reachable here.)
-    }
-
-    @Test
-    void anAccountTheOldVersionLeftOnNoBoardIsPutOnBoardOneAtTheNextStart() throws Exception {
-        // As 2.9.2 would leave an account it created during the deploy: no board_member row.
-        jdbc.update("delete from board_member where account_id = ?", ALICE);
-        assertEquals(403, send("GET", "/messages", null, alice).statusCode());
-
-        repair.run(null);   // what the next start of the application does
-
-        assertEquals(1, boardOf(ALICE));
-        assertEquals(secondBoard, boardOf(BOB), "a member who is on a board stays where they are");
-        assertEquals(200, send("GET", "/messages", null, alice).statusCode());
-        repair.run(null);   // safe to repeat
-        assertEquals(1, jdbc.queryForObject("select count(*) from board_member where account_id = ?", Integer.class, ALICE));
-    }
-
-    @Test
-    void theOwnersListShowsTheInvitationsOfTheirBoardOnly() throws Exception {
-        String owner = loginToken("testuser1", "password");
-        int before = mapper.readTree(send("GET", "/invitations", null, owner).body()).size();   // alice's and bob's
-        assertEquals(200, send("POST", "/invitations", emailJson("dan@example.test"), owner).statusCode());
-        jdbc.update("update invitation set board_id = ? where email = ?", secondBoard, "dan@example.test");
-
-        assertEquals(before, mapper.readTree(send("GET", "/invitations", null, owner).body()).size());
-        int dans = jdbc.queryForObject("select invitation_id from invitation where email = ?", Integer.class, "dan@example.test");
-        assertEquals(404, send("DELETE", "/invitations/" + dans, null, owner).statusCode());
-    }
-
-    @Test
-    void onlyTheOwnerOfBoardOneInvites() throws Exception {
-        // BRIEF_OWNER_USERNAME runs board 1. Bob, on board 2, is no owner of anything (3.1.0 changes that).
-        assertEquals(403, send("POST", "/invitations", emailJson("eve@example.test"), bob).statusCode());
-        assertEquals(403, send("POST", "/invitations/link", null, bob).statusCode());
-        assertEquals(403, send("GET", "/invitations", null, bob).statusCode());
+        // (A newcomer joining the board of their invitation: OwnBoardsTest, 3.1.0.)
     }
 
     // ---- accounts ----

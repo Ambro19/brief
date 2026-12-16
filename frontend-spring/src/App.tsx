@@ -1,29 +1,34 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, NetworkError, api } from "./api";
+import { ApiError, NetworkError, api, chooseBoard } from "./api";
 import { AuthPanel } from "./components/AuthPanel";
 import { Composer } from "./components/Composer";
 import { AccountPanel } from "./components/AccountPanel";
 import { ApprovalPanel } from "./components/ApprovalPanel";
 import { EmailStatus } from "./components/EmailStatus";
 import { InvitePanel } from "./components/InvitePanel";
+import { JoinBoardCard } from "./components/JoinBoardCard";
+import { LeaveBoard } from "./components/LeaveBoard";
+import { NewBoardPanel } from "./components/NewBoardPanel";
 import type { OpenInvitation } from "./components/AuthPanel";
 import { InstallHint } from "./components/InstallHint";
 import { MessageItem } from "./components/MessageItem";
 import { NotificationsCard } from "./components/NotificationsCard";
 import { type PushState, forgetPushOnThisDevice, pushState } from "./lib/push";
-import { takeMailedLink } from "./lib/links";
+import { takeBoardParam, takeMailedLink } from "./lib/links";
 import { mentionsName } from "./lib/richText";
 import {
   SESSION_KEY,
+  loadBoardChoice,
   loadSeenMentionId,
   loadSession,
   pushOfferAnswered,
   replaceStoredToken,
+  saveBoardChoice,
   saveSeenMentionId,
   savePushOfferAnswered,
   saveSession,
 } from "./lib/session";
-import type { Message, MessagePage, Profile, PublicAccount, ServerInfo, Session } from "./types";
+import type { BoardSummary, Message, MessagePage, Profile, PublicAccount, ServerInfo, Session } from "./types";
 import { PanelBusy, type BusyCounter } from "./lib/panelBusy";
 
 /** Which list of posts is on screen. Kept in the URL hash so a view can be linked and reloaded. */
@@ -32,12 +37,14 @@ type View =
   | { kind: "user"; accountId: number }
   | { kind: "mentions" }
   | { kind: "invite" } // the board owner's "Invite people" (2.5)
-  | { kind: "account" }; // "Your account", with deletion (2.5)
+  | { kind: "account" } // "Your account", with deletion (2.5)
+  | { kind: "new-board" }; // 3.1: "New board"
 
 function viewFromHash(hash: string): View {
   if (hash === "#/mentions") return { kind: "mentions" };
   if (hash === "#/invite") return { kind: "invite" };
   if (hash === "#/account") return { kind: "account" };
+  if (hash === "#/new-board") return { kind: "new-board" };
   const match = /^#\/u\/(\d+)$/.exec(hash);
   return match ? { kind: "user", accountId: Number(match[1]) } : { kind: "all" };
 }
@@ -95,9 +102,13 @@ const onOwnMachine = /^(localhost$|127\.|10\.|192\.168\.)/.test(window.location.
 /**
  * A link from an email this page was opened with (see lib/links.ts), read once when the app
  * starts. Reading it here, outside the component, means it is read exactly once: React may
- * run a component's own start-up code twice while developing.
+ * run a component's own start-up code twice while developing. 3.1: only the first App uses it
+ * (`fresh`); the App that a change of board starts has no link.
  */
-const mailedLink = takeMailedLink();
+const openedWith = takeMailedLink();
+
+/** 3.1: the board a mention notification opened the app on (/?board=<id>), read once like the link above. */
+const openedOnBoard = takeBoardParam();
 
 /** The one request that uses a confirmation link. Kept here so that it, too, is made exactly once. */
 let confirming: Promise<"confirmed" | "changed" | "refused" | "unreachable"> | null = null;
@@ -114,8 +125,37 @@ function confirmAddress(secret: string): Promise<"confirmed" | "changed" | "refu
 /** A message at the top of the page that stays until it is dismissed (a toast is gone in three seconds). */
 type PageNotice = { text: string; tone: "good" | "bad" };
 
-export default function App() {
+type AppProps = {
+  /** True for the App the page started with; false for one started by a change of board (3.1). */
+  fresh: boolean;
+  /** Said once when this App starts: what a change of board did (3.1). */
+  greeting: string | null;
+  /** Starts the app afresh on the board just saved as the member's choice (3.1, see main.tsx). */
+  onSwitchBoard: (greeting: string) => void;
+};
+
+export default function App({ fresh, greeting, onSwitchBoard }: AppProps) {
+  const mailedLink = fresh ? openedWith : null;
   const [session, setSession] = useState<Session | null>(() => loadSession());
+  /**
+   * 3.1: the board chosen on this device, sent with every request (api.chooseBoard); null leaves
+   * it to the server, which then uses the member's first board. Set before the first request.
+   */
+  const [chosenBoard, setChosenBoard] = useState<number | null>(() => {
+    const member = loadSession();
+    if (member === null) {
+      chooseBoard(null);
+      return null;
+    }
+    if (fresh && openedOnBoard !== null) saveBoardChoice(member.account_id, openedOnBoard);
+    const choice = loadBoardChoice(member.account_id);
+    chooseBoard(choice);
+    return choice;
+  });
+  /** 3.1: the boards the signed-in member is on (GET /boards); null until known, or from an older server. */
+  const [boards, setBoards] = useState<BoardSummary[] | null>(null);
+  /** 3.1: the board list has answered (or the server has no boards): the board on screen is certain. */
+  const [boardsSettled, setBoardsSettled] = useState(() => loadSession() === null);
   /** What the server said about itself (GET /health); null until it has answered. */
   const [server, setServer] = useState<ServerInfo | null>(null);
   const serverKnown = useRef<ServerInfo | null>(null);
@@ -233,6 +273,13 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(null), 3200);
   }, []);
 
+  // 3.1: what a change of board did, said once by the App it started.
+  useEffect(() => {
+    if (greeting) notify(greeting);
+    // Once, when this App starts: a greeting belongs to the change of board that started it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   /** Asks the server what it is like, and remembers the answer. Throws if it cannot be reached. */
   const loadServer = useCallback(async (): Promise<ServerInfo> => {
     const info = await api.serverInfo();
@@ -279,6 +326,12 @@ export default function App() {
       setFeed((current) => mergeNewestPage(sameList ? current : EMPTY_FEED, page));
       setLoadState("ready");
     } catch (problem) {
+      // 3.1: a board this member is no longer on: the list of boards says which one to show instead.
+      if (problem instanceof ApiError && problem.status === 403 && myId !== null) {
+        void latestLoadBoards.current();
+        setLoadState("ready"); // not "Connecting…" for good, should the list keep this board (review of 3.1.0)
+        return;
+      }
       if (problem instanceof ApiError && problem.status === 401) {
         // Only a closed board refuses to show posts. Either this session is no longer accepted
         // (it expired, or the password was changed), or the board was closed while this page was open.
@@ -314,6 +367,58 @@ export default function App() {
       return null;
     }
   }, [session]);
+
+  /** The newest onSwitchBoard, for callbacks that must not start over when it changes. */
+  const switchBoard = useRef(onSwitchBoard);
+  switchBoard.current = onSwitchBoard;
+
+  /**
+   * 3.1: reads the boards the signed-in member is on. If the board chosen on this device is not
+   * one of them any more, the app starts again on their first board. An older server has no
+   * boards (404): the app then works as in 3.0, without a list.
+   */
+  const loadBoards = useCallback(async () => {
+    if (session === null) {
+      setBoards(null);
+      setBoardsSettled(true);
+      return;
+    }
+    let list: BoardSummary[];
+    try {
+      list = await api.boards(session.token);
+    } catch (problem) {
+      if (problem instanceof ApiError && (problem.status === 404 || problem.status === 405)) {
+        setBoards(null);
+        setBoardsSettled(true);
+      }
+      return; // a 401 is handled by the other reads, an unreachable server by the status line
+    }
+    if (currentMember.current !== session.account_id) return; // someone else signed in meanwhile
+    const choice = loadBoardChoice(session.account_id);
+    if (choice !== null && !list.some((board) => board.board_id === choice)) {
+      saveBoardChoice(session.account_id, null);
+      if (list.length > 0) {
+        switchBoard.current(`That board isn't one of yours. This is ${list[0].name}.`);
+        return;
+      }
+      chooseBoard(null); // on no board at all: stop naming one
+      setChosenBoard(null);
+    }
+    setBoards(list);
+    setBoardsSettled(true);
+    if (choice === null && list.length > 0) {
+      // The server chose the first board. Name it from now on, so that everything on screen is about one board.
+      chooseBoard(list[0].board_id);
+      setChosenBoard(list[0].board_id);
+    }
+  }, [session]);
+
+  useEffect(() => {
+    void loadBoards();
+  }, [loadBoards]);
+  /** The newest loadBoards, for code (refresh) that must not start over when it changes. */
+  const latestLoadBoards = useRef(loadBoards);
+  latestLoadBoards.current = loadBoards;
 
   /**
    * Reads the newest page of mentions of the signed-in member, and announces the ones that arrived
@@ -482,13 +587,10 @@ export default function App() {
     api.lookupInvitation(secret).then(
       (info) => {
         if (!stillHere) return;
+        // 3.1: signed in or not, the invitation is kept. Signed in, the board offers to join with
+        // this account (JoinBoardCard); signed out, the form offers to create an account, or to
+        // sign in first when the address already has one.
         setInvitation({ secret, info });
-        if (currentMember.current !== null) {
-          setPageNotice({
-            text: `${info.inviter} invited someone to Brief! with this link. To use it for a new account, sign out first.`,
-            tone: "good",
-          });
-        }
       },
       (problem) => {
         if (!stillHere) return;
@@ -514,9 +616,13 @@ export default function App() {
   useEffect(() => {
     newestMentionId.current = null;
     setMentionFeed(EMPTY_FEED);
-    setSeenMentionId(myId === null ? 0 : loadSeenMentionId(myId));
     setPushOfferOpen(myId !== null && !pushOfferAnswered(myId));
   }, [myId]);
+
+  // 3.1: "read up to here" is kept per board.
+  useEffect(() => {
+    setSeenMentionId(myId === null ? 0 : loadSeenMentionId(myId, chosenBoard));
+  }, [myId, chosenBoard]);
 
   // 2.9: notifications turned on (here or in Your account) answer the offer on the board for good.
   useEffect(() => {
@@ -552,13 +658,14 @@ export default function App() {
 
   // Opening the Mentions view marks everything in it as read.
   useEffect(() => {
-    if (view.kind !== "mentions" || myId === null || mentions.length === 0) return;
+    // 3.1: not before the board is certain, or "read" could be kept under another board's key.
+    if (view.kind !== "mentions" || myId === null || mentions.length === 0 || !boardsSettled) return;
     const newest = mentions.reduce((max, m) => Math.max(max, m.message_id), 0);
     if (newest > seenMentionId) {
       setSeenMentionId(newest);
-      saveSeenMentionId(myId, newest);
+      saveSeenMentionId(myId, newest, chosenBoard);
     }
-  }, [view.kind, myId, mentions, seenMentionId]);
+  }, [view.kind, myId, mentions, seenMentionId, chosenBoard, boardsSettled]);
 
   // Show the unread count in the browser tab, where it is visible from other tabs,
   // and on the icon of the installed app, where the system supports that.
@@ -635,6 +742,12 @@ export default function App() {
 
   function signedIn(next: Session, isNewAccount: boolean, stay: boolean) {
     if (isNewAccount) setInvitation(null); // used up
+    // 3.1: the board this member last chose on this device, before anything is read for them.
+    const choice = loadBoardChoice(next.account_id);
+    chooseBoard(choice);
+    setChosenBoard(choice);
+    setBoards(null);
+    setBoardsSettled(false);
     setSession(next);
     saveSession(next, stay);
     notify(isNewAccount ? `Account created. Welcome, ${next.username}.` : `Signed in as ${next.username}`);
@@ -662,6 +775,9 @@ export default function App() {
     }
     setSession(null);
     saveSession(null);
+    chooseBoard(null); // 3.1: a visitor reads board 1
+    setChosenBoard(null);
+    setBoards(null);
     // 2.8: the next person to sign in on this device must not inherit its notifications.
     void forgetPushOnThisDevice();
     notePushState("off");
@@ -687,6 +803,17 @@ export default function App() {
       }
     }
     endSession("Signed out", true);
+  }
+
+  /**
+   * 3.1: starts the app afresh on another board, opened at this view, saying this. The choice is
+   * kept on this device, so the app reopens there next time.
+   */
+  function switchTo(boardId: number, hash: string, message: string) {
+    if (session === null) return;
+    saveBoardChoice(session.account_id, boardId);
+    window.location.hash = hash;
+    onSwitchBoard(message);
   }
 
   /** Shared handling for a failed write: tells the user what happened and what to do. */
@@ -760,9 +887,24 @@ export default function App() {
     }
   }
 
-  /** The two pages of 2.5 that replace the list of posts: "Invite people" (for the owner) and "Your account". */
+  /**
+   * The pages that replace the list of posts: "Invite people" (for the owner) and "Your account"
+   * (2.5), and "New board" (3.1, on a server that has boards).
+   */
   const panel =
-    session === null ? null : view.kind === "invite" && profile?.is_owner ? "invite" : view.kind === "account" ? "account" : null;
+    session === null
+      ? null
+      : view.kind === "invite" && profile?.is_owner
+        ? "invite"
+        : view.kind === "account"
+          ? "account"
+          : view.kind === "new-board" && boards !== null
+            ? "new-board"
+            : null;
+  /** 3.1: the board on screen, once the list of boards is known. */
+  const activeBoard = boards?.find((board) => board.board_id === chosenBoard) ?? null;
+  /** 3.1: a member on one board sees the app as before; with several, the board's name heads the page. */
+  const manyBoards = boards !== null && boards.length > 1;
 
   /** True on a board that shows nothing to visitors who are not signed in. */
   const closedToMe = session === null && server?.board === "closed";
@@ -774,9 +916,13 @@ export default function App() {
   const viewingSelf = session !== null && viewedAccountId === session.account_id;
   const heading =
     panel === "invite"
-      ? "Invite people"
+      ? manyBoards && activeBoard
+        ? `Invite people to ${activeBoard.name}`
+        : "Invite people"
       : panel === "account"
         ? "Your account"
+        : panel === "new-board"
+          ? "New board"
         : showingMentions
           ? "Mentions of you"
           : closedToMe
@@ -784,7 +930,9 @@ export default function App() {
             : session === null && server === null
               ? "Brief!" // not known yet whether a visitor may read here: promise nothing
               : viewedAccountId === null
-                ? "Everyone"
+                ? manyBoards && activeBoard
+                  ? activeBoard.name
+                  : "Everyone"
                 : viewingSelf
                   ? "Your posts"
                   : `Posts by ${viewedName}`;
@@ -808,6 +956,43 @@ export default function App() {
                 {!profile.email_verified && " (not confirmed)"}
               </p>
             )}
+            {/* 3.1: with more than one board, the one on screen is chosen here. */}
+            {manyBoards && (
+              <div className="me-board">
+                {boards && (
+                  <>
+                    <label className="me-label" htmlFor="board-choice">
+                      Board
+                    </label>
+                    <select
+                      id="board-choice"
+                      value={activeBoard?.board_id ?? ""}
+                      onChange={(event) => {
+                        const next = boards.find((board) => board.board_id === Number(event.target.value));
+                        if (next) switchTo(next.board_id, "#/", `You're on ${next.name}.`);
+                      }}
+                    >
+                      {boards.map((board) => (
+                        <option key={board.board_id} value={board.board_id}>
+                          {board.name}
+                        </option>
+                      ))}
+                    </select>
+                    {activeBoard && !(activeBoard.board_id === 1 && activeBoard.is_owner) && (
+                      <LeaveBoard
+                        key={activeBoard.board_id}
+                        session={session}
+                        board={activeBoard}
+                        onLeft={(remaining) => {
+                          if (remaining.length > 0) switchTo(remaining[0].board_id, "#/", `You left ${activeBoard.name}.`);
+                        }}
+                        onSessionEnded={() => endSession("Your session ended. Sign in again.")}
+                      />
+                    )}
+                  </>
+                )}
+              </div>
+            )}
             <div className="me-actions">
               <button type="button" className="btn btn-quiet" onClick={() => go({ kind: "mentions" })}>
                 Mentions
@@ -823,6 +1008,11 @@ export default function App() {
               {profile?.is_owner && (
                 <button type="button" className="btn btn-quiet" onClick={() => go({ kind: "invite" })}>
                   Invite people
+                </button>
+              )}
+              {boards !== null && (
+                <button type="button" className="btn btn-quiet" onClick={() => go({ kind: "new-board" })}>
+                  New board
                 </button>
               )}
               {profile && (
@@ -893,6 +1083,7 @@ export default function App() {
                   void refresh();
                   void loadMentions();
                   void loadProfile();
+                  void loadBoards(); // 3.1: a board joined in another tab, a new member count
                   setInviteTick((tick) => tick + 1);
                   // Not while a card is busy: its answer would land in a card that is gone (review of 2.9.2).
                   if (panelBusy.current.count === 0) setPanelGeneration((generation) => generation + 1);
@@ -916,12 +1107,33 @@ export default function App() {
 
         {approveSecret && <ApprovalPanel secret={approveSecret} onClose={() => setApproveSecret(null)} />}
 
+        {/* 3.1: an invitation link opened while signed in: join its board with this account. */}
+        {session && invitation && resetSecret === null && (
+          <JoinBoardCard
+            session={session}
+            invitation={invitation}
+            onJoined={(board) => switchTo(board.board_id, "#/", `You joined ${board.name}.`)}
+            onDismiss={() => setInvitation(null)}
+            onSessionEnded={() => endSession("Your session ended. Sign in again.")}
+          />
+        )}
+
         {session && panel === "invite" ? (
           <PanelBusy.Provider value={panelBusy.current}>
             <InvitePanel
               key={`invite-${panelGeneration}`}
               session={session}
               refreshKey={inviteTick}
+              onSessionEnded={() => endSession("Your session ended. Sign in again.")}
+            />
+          </PanelBusy.Provider>
+        ) : session && panel === "new-board" ? (
+          <PanelBusy.Provider value={panelBusy.current}>
+            <NewBoardPanel
+              key={`new-board-${panelGeneration}`}
+              session={session}
+              boards={boards}
+              onCreated={(board) => switchTo(board.board_id, "#/invite", `${board.name} is ready. Invite people to it.`)}
               onSessionEnded={() => endSession("Your session ended. Sign in again.")}
             />
           </PanelBusy.Provider>
@@ -942,6 +1154,7 @@ export default function App() {
               onPushChange={notePushState}
               onProfile={setProfile}
               onReload={loadProfile}
+              boards={boards}
             />
           </PanelBusy.Provider>
         ) : (

@@ -14,9 +14,9 @@ import jakarta.persistence.Table;
  * the board it belongs to, and a member of one board cannot read, post to or invite into another.
  * The board that existed before is board 1 ({@link #FIRST}); migration V8 put everyone on it.
  *
- * In 3.0.0 there is still only board 1 in production, and nothing a member sees has changed.
- * 3.1.0 lets members create boards; until then the person named by BRIEF_OWNER_USERNAME runs
- * board 1, as before.
+ * 3.1.0: members create boards. Each board created then stores its owner (owner_id, V9): the
+ * member who created it. Board 1 keeps its owner from the setting BRIEF_OWNER_USERNAME, as in
+ * 2.5 to 3.0, so its owner_id is empty. security/BoardOwnership answers "who runs this board?".
  *
  * This table is never sent to clients in 3.0.0, so it has no JSON names.
  */
@@ -39,12 +39,18 @@ public class Board {
     @Column(name = "created_at", nullable = false)
     private Long createdAt;
 
+    /** The member who runs the board (3.1.0). Empty for board 1, whose owner is a setting. */
+    @Column(name = "owner_id")
+    private Integer ownerId;
+
     /** JPA needs a no-argument constructor to create objects from query results. */
     protected Board() {
     }
 
-    public Board(String name, long createdAt) {
+    /** A new board, run by {@code ownerId}. */
+    public Board(String name, Integer ownerId, long createdAt) {
         this.name = name;
+        this.ownerId = ownerId;
         this.createdAt = createdAt;
     }
 
@@ -58,5 +64,14 @@ public class Board {
 
     public long getCreatedAt() {
         return createdAt;
+    }
+
+    public Integer getOwnerId() {
+        return ownerId;
+    }
+
+    /** Hands the board to another member (3.1.0: when its owner leaves it or deletes their account). */
+    public void setOwnerId(Integer ownerId) {
+        this.ownerId = ownerId;
     }
 }

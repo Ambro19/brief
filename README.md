@@ -211,6 +211,9 @@ What the deployed application reads:
 - **Since 2.9:** **Your account** changes the **password** (every other device is signed out) and a confirmed
   **email address** (the current address approves, then the new one confirms; the account keeps the old one
   until then). The offer to turn on notifications appears once on the board, after a member's first mention.
+- **Since 3.1:** **boards of your own.** *New board* creates a board you run; invite people onto it as on the
+  first board. With more than one board, the list at the top left changes between them. An invitation to an
+  address that already has an account asks them to sign in and join.
 - **Since 3.0:** **boards** underneath. Every post, membership and invitation belongs to a board, and a
   member of one board cannot read, post to, mention or invite into another. Nothing a member sees has
   changed: the board that existed is board 1, and everyone is on it. Creating boards comes in 3.1.

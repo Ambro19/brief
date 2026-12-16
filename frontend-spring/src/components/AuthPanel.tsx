@@ -79,7 +79,11 @@ interface Props {
 }
 
 export function AuthPanel({ onSignedIn, takenUsernames, server, resetSecret, onResetClosed, invitation }: Props) {
-  const [mode, setMode] = useState<Mode>(resetSecret ? "reset" : invitation ? "register" : "signin");
+  // 3.1: an invitation to an address that already has an account opens on "Sign in": that member
+  // joins with the account they have (the board then offers it), and does not make a second one.
+  const [mode, setMode] = useState<Mode>(
+    resetSecret ? "reset" : invitation && !invitation.info.has_account ? "register" : "signin",
+  );
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -357,8 +361,26 @@ export function AuthPanel({ onSignedIn, takenUsernames, server, resetSecret, onR
 
       {registering && invitation && (
         <div className="invited">
-          <p className="invited-title">{invitation.info.inviter} invited you to Brief!</p>
-          <p className="field-note">Choose a username and a password, and you're in.</p>
+          <p className="invited-title">
+            {invitation.info.inviter} invited you to {invitation.info.board ?? "Brief!"}
+          </p>
+          <p className="field-note">
+            {invitation.info.has_account
+              ? "This address already has an account: sign in with it instead, and you'll be asked to join."
+              : "Choose a username and a password, and you're in."}
+          </p>
+        </div>
+      )}
+      {mode === "signin" && invitation && (
+        <div className="invited">
+          <p className="invited-title">
+            {invitation.info.inviter} invited you to {invitation.info.board ?? "Brief!"}
+          </p>
+          <p className="field-note">
+            {invitation.info.has_account
+              ? "You already have an account. Sign in, and you'll be asked to join."
+              : "New here? Choose Create account. Already a member of another board? Sign in, and you'll be asked to join."}
+          </p>
         </div>
       )}
 

@@ -9,11 +9,14 @@ import net.onetechly.brief.dto.PasswordResetRequest;
 import net.onetechly.brief.dto.Profile;
 import net.onetechly.brief.dto.TokenRequest;
 import net.onetechly.brief.entity.AccountSession;
+import net.onetechly.brief.exception.BadRequestException;
 import net.onetechly.brief.exception.ConflictException;
 import net.onetechly.brief.exception.ForbiddenException;
 import net.onetechly.brief.exception.UnauthorizedException;
 import net.onetechly.brief.security.AuthGuard;
+import net.onetechly.brief.security.BoardOwnership;
 import net.onetechly.brief.security.ClientAddress;
+import net.onetechly.brief.security.CurrentBoard;
 import net.onetechly.brief.security.JwtService;
 import net.onetechly.brief.security.LoginRateLimiter;
 import net.onetechly.brief.service.AccountEmailService;
@@ -41,22 +44,42 @@ public class AccountEmailController {
     private final ClientAddress clientAddress;
     private final Sessions sessions;
     private final JwtService jwtService;
+    private final CurrentBoard currentBoard;
+    private final BoardOwnership ownership;
 
     public AccountEmailController(AccountEmailService emailService, AuthGuard authGuard,
                                   LoginRateLimiter rateLimiter, ClientAddress clientAddress,
-                                  Sessions sessions, JwtService jwtService) {
+                                  Sessions sessions, JwtService jwtService, CurrentBoard currentBoard,
+                                  BoardOwnership ownership) {
         this.emailService = emailService;
         this.authGuard = authGuard;
         this.rateLimiter = rateLimiter;
         this.clientAddress = clientAddress;
         this.sessions = sessions;
         this.jwtService = jwtService;
+        this.currentBoard = currentBoard;
+        this.ownership = ownership;
+    }
+
+    /**
+     * 3.1.0: is_owner says whether the member runs the board of this request (the one on screen),
+     * not board 1. A request that names no usable board answers false: a profile is still worth
+     * showing, and the board list (GET /boards) is where the web app learns about its boards.
+     */
+    private Profile forBoard(Profile profile) {
+        boolean owner;
+        try {
+            owner = ownership.isOwner(currentBoard.id(), profile.accountId());
+        } catch (ForbiddenException | BadRequestException e) {
+            owner = false;
+        }
+        return profile.withOwner(owner);
     }
 
     /** GET /me - 200 with the caller's own account, including the email address; 401 without a valid token. */
     @GetMapping("/me")
     public Profile me() {
-        return emailService.profile(signedInAccount());
+        return forBoard(emailService.profile(signedInAccount()));
     }
 
     /**
@@ -67,7 +90,7 @@ public class AccountEmailController {
     @PostMapping("/accounts/{accountId}/email")
     public Profile setEmail(@PathVariable("accountId") int accountId, @Valid @RequestBody EmailRequest request) {
         authGuard.requireSelf(accountId);
-        return emailService.setEmail(accountId, request.email());
+        return forBoard(emailService.setEmail(accountId, request.email()));
     }
 
     /**
@@ -152,13 +175,13 @@ public class AccountEmailController {
     public Profile requestEmailChange(@Valid @RequestBody EmailChangeRequest request, HttpServletRequest http) {
         int accountId = signedInAccount();
         String attemptKey = LoginRateLimiter.keyFor(clientAddress.of(http), emailService.profile(accountId).username());
-        return withPasswordAttempt(attemptKey, () -> emailService.requestEmailChange(accountId, request.email(), request.password()));
+        return forBoard(withPasswordAttempt(attemptKey, () -> emailService.requestEmailChange(accountId, request.email(), request.password())));
     }
 
     /** POST /email/change/cancel (2.9) - forgets a change of address not yet confirmed. 200 with the account; 401 without a token. */
     @PostMapping("/email/change/cancel")
     public Profile cancelEmailChange() {
-        return emailService.cancelEmailChange(signedInAccount());
+        return forBoard(emailService.cancelEmailChange(signedInAccount()));
     }
 
     /**

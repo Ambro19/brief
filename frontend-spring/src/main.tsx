@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import ReactDOM from "react-dom/client";
 import "@fontsource-variable/schibsted-grotesk";
 import "@fontsource-variable/source-serif-4";
@@ -6,9 +6,31 @@ import "@fontsource-variable/source-serif-4/wght-italic.css";
 import "./styles.css";
 import App from "./App";
 
+/**
+ * 3.1: changing boards starts the app afresh on the new board, as a reload would, but without
+ * leaving the page. App is keyed on a counter: a new key gives a new App, with every list, count
+ * and form of the old board gone. A mailed link the page was opened with is handled by the first
+ * App only (`fresh`), so changing boards never uses it a second time.
+ */
+function Root() {
+  const [generation, setGeneration] = useState(0);
+  const [greeting, setGreeting] = useState<string | null>(null);
+  return (
+    <App
+      key={generation}
+      fresh={generation === 0}
+      greeting={greeting}
+      onSwitchBoard={(next) => {
+        setGreeting(next);
+        setGeneration((current) => current + 1);
+      }}
+    />
+  );
+}
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <App />
+    <Root />
   </React.StrictMode>,
 );
 

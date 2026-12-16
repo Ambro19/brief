@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ApiError, NetworkError, api } from "../api";
 import type { PushState } from "../lib/push";
-import type { Profile, ServerInfo, Session } from "../types";
+import type { BoardSummary, Profile, ServerInfo, Session } from "../types";
 import { EmailAddressCard, PasswordCard } from "./AccountChanges";
 import { NotificationsCard } from "./NotificationsCard";
 import { SessionsCard } from "./SessionsCard";
@@ -27,6 +27,8 @@ interface Props {
   onReload: () => Promise<Profile | null>;
   /** 2.9.2: signs this device out (as the sidebar's Sign out does). */
   onSignOut: () => void;
+  /** 3.1: the member's boards, or null on a server without boards. */
+  boards: BoardSummary[] | null;
 }
 
 /**
@@ -48,13 +50,21 @@ export function AccountPanel({
   onProfile,
   onReload,
   onSignOut,
+  boards,
 }: Props) {
   const [password, setPassword] = useState("");
   const [understood, setUnderstood] = useState(false);
   const [busy, setBusy] = useState(false);
   useReportBusy(busy); // 2.9.2: Refresh leaves the panel alone while this is busy
   const [error, setError] = useState<string | null>(null);
-  const isOwner = profile?.is_owner === true;
+  /**
+   * 3.1: only the owner of board 1, whom a setting names, cannot delete their account. Boards a
+   * member created go to whoever joined them first, or are deleted when nobody else is on them.
+   * A server without boards only says whether they run its one board.
+   */
+  const runsBoardOne = boards === null ? profile?.is_owner === true : boards.some((board) => board.board_id === 1 && board.is_owner);
+  const isOwner = runsBoardOne;
+  const runsOthers = boards?.filter((board) => board.board_id !== 1 && board.is_owner) ?? [];
 
   async function deleteAccount() {
     if (!understood) return setError("Tick the box first, to confirm that you mean it.");
@@ -151,6 +161,12 @@ export function AccountPanel({
               This deletes your account and every post you wrote, at once and for good. Your username and email address become free for
               anyone. It can't be undone.
             </p>
+            {runsOthers.length > 0 && (
+              <p className="field-note">
+                You run {runsOthers.map((board) => board.name).join(", ")}. Each goes to the member who joined it first, or is deleted with
+                everything on it if nobody else is on it.
+              </p>
+            )}
             <label className="check" htmlFor="delete-understood">
               <input
                 id="delete-understood"

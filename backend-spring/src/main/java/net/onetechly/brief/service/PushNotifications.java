@@ -82,6 +82,15 @@ public class PushNotifications implements MentionAlerts {
     /** Where a tap on a mention notification leads. */
     static final String MENTIONS_URL = "/#/mentions";
 
+    /**
+     * Where a tap on a mention leads (3.1.0): the Mentions page of the board the post is on. The
+     * board is always named, board 1 too: a member with the app open on another board must land on
+     * the right one (independent review of 3.1.0). The web app reads ?board= and switches.
+     */
+    public static String mentionsUrl(Integer boardId) {
+        return boardId == null ? MENTIONS_URL : "/?board=" + boardId + MENTIONS_URL.substring(1);
+    }
+
     private final PushSubscriptionRepository subscriptions;
     private final AccountSessionRepository sessions;
     private final AccountRepository accounts;
@@ -237,7 +246,7 @@ public class PushNotifications implements MentionAlerts {
     private void sendMentions(Message message, Set<Integer> accountIds) {
         String author = accounts.findById(message.getPostedBy()).map(Account::getUsername).orElse("Someone");
         byte[] payload = payload(author + " mentioned you", shorten(message.getMessageText()),
-                "brief-mention", message.getMessageId());
+                "brief-mention", message.getMessageId(), mentionsUrl(message.getBoardId()));
         for (Integer accountId : accountIds) {
             if (!withinLimit(byAuthor, message.getPostedBy(), AUTHOR_LIMIT)) {
                 log.info("Mention notifications for post {} skipped: its author notified {} members in the last {} minutes.",
@@ -274,7 +283,7 @@ public class PushNotifications implements MentionAlerts {
         }
         lastTest.values().removeIf(at -> now - at >= TEST_INTERVAL_SECONDS); // keep the map small
         lastTest.put(sessionId, now);
-        byte[] payload = payload("Brief!", "Notifications are on. This is how a mention will look.", "brief-test", null);
+        byte[] payload = payload("Brief!", "Notifications are on. This is how a mention will look.", "brief-test", null, MENTIONS_URL);
         int sent = 0;
         for (PushSubscription subscription : subscriptions.findBySessionId(sessionId)) {
             if (subscription.getAccountId() == accountId) {
@@ -332,11 +341,11 @@ public class PushNotifications implements MentionAlerts {
     }
 
     /** The JSON the service worker reads: title, body, where a tap leads, and a tag (a newer one replaces an older). */
-    private byte[] payload(String title, String body, String tag, Integer messageId) {
+    private byte[] payload(String title, String body, String tag, Integer messageId, String url) {
         Map<String, Object> content = new LinkedHashMap<>();
         content.put("title", title);
         content.put("body", body);
-        content.put("url", MENTIONS_URL);
+        content.put("url", url);
         content.put("tag", tag);
         if (messageId != null) {
             content.put("message_id", messageId);

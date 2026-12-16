@@ -1,5 +1,54 @@
 # Changelog
 
+## 3.1.0 - 2026-12-11
+
+**Boards of their own (milestone M4, second of three releases).** A member creates a board, invites people
+onto it, and changes between their boards. Members who are on one board see the app as before, with one
+new button, *New board*.
+
+- **Creating a board** (`POST /boards`): any member who may post; they run the board and are its only
+  member until they invite people. Up to 10 boards each (no plans or prices yet). `GET /boards` lists a
+  member's boards with whether they run each and how many members it has.
+- **Choosing a board:** the web app sends `X-Brief-Board` with every signed-in request, so a post always
+  lands on the board on screen. A board the caller is not on is a 403. Without the header, the caller's
+  first board (what 3.0 did). Visitors who are not signed in read board 1.
+- **Who runs a board** (`security/BoardOwnership`): board 1 keeps its owner from `BRIEF_OWNER_USERNAME`;
+  a created board stores its owner (migration V9, `board.owner_id`). Invitations, `is_owner` in `GET /me`,
+  and deleting an account all ask the same place.
+- **Invitations onto a board:** the owner of a board invites onto it with the endpoints of 2.5. An address
+  that already has an account (on another board) gets a mail asking them to sign in and join, not to
+  create a second account; `POST /invitations/accept` joins with the account signed in. A mailed invitation
+  joins only the account whose confirmed address it is; a link to pass on works for whoever holds it.
+  `POST /invitations/lookup` adds `board` and `has_account`.
+- **A board always has someone who runs it.** When its owner leaves it (`POST /boards/{id}/leave`, new) or
+  deletes their account, it goes to the member who joined it first, or is deleted with everything on it when
+  nobody else is on it. Leaving a board deletes one's posts on it; one's last board cannot be left. Board 1's
+  owner is still the setting, and still cannot leave it or delete their account.
+- **Invitation mail from created boards:** the subject names no board (a name is chosen by whoever created
+  it), the owner of a created board sends at most 20 invitations a day (counting every invitation they sent that
+  day, board 1 included), and a board name may not hold the invisible characters that turn text backwards.
+- **Notifications:** a mention opens `/?board=<id>#/mentions`, board 1 included, and the app opens on that
+  board.
+- **Independent review:** no compile errors and no way into another board found. It asked for: a way for an
+  owner to delete their account once others had joined (now hand-over), fewer invitation mails from created
+  boards and no board name in the subject, the board named in every notification, "sign in and join" only
+  for a confirmed address, a 500 when two accepts race (now answered as joined), a missing `@Autowired`
+  (found before the review), and smaller web app fixes (a board one is no longer on, mentions read before
+  the board is certain). Not fixed, noted for later: a board limit of 10 can be passed by two requests at the
+  same instant, or by a hand-over; an account deleted at the same instant as someone registers onto its
+  board; an address held by an account that never confirmed it cannot join through an invitation mailed to it.
+- **Web app:** a board list at the top left (with more than one board) with *Leave this board*, *New board*, a card to join when an
+  invitation link is opened signed in, the board's name as the heading, *Sign in* first when an invitation
+  is for an address that already has an account. Changing boards starts the app afresh on the new board,
+  without reloading the page. Mentions read are remembered per board.
+- **Migration V9:** `board.owner_id`, and the board defaults of V8 dropped (3.0.0 always names the board).
+  The start-up repair of 3.0.0 (`BoardMembershipRepair`) is gone with them.
+- **API reference:** the boards endpoints, the header on every board-scoped endpoint, and a "New in 3.1" paragraph.
+- **Help:** the FAQ explains boards of one's own, joining with an existing account, and deleting an account.
+- **Tests:** `OwnBoardsTest` (18 tests, through the API) and `MigrationV9Test`; unit tests for invitations
+  onto created boards and for the notification address. Web app: 18 browser checks, 16 of 16 planted bugs
+  caught. Stage 2 for the server: `backend-spring/tools/plant-bugs-3.1.0.ps1` (28 bugs).
+
 ## 3.0.0 - 2026-12-10
 
 **Boards underneath (milestone M4, first of three releases).** Until now the whole database was one board.

@@ -1,5 +1,6 @@
 import type {
   Account,
+  BoardSummary,
   InvitationInfo,
   InvitationView,
   Message,
@@ -37,11 +38,26 @@ export class NetworkError extends Error {
 
 const TOKEN_HEADER = "X-Auth-Token";
 const HAS_MORE_HEADER = "X-Has-More";
+/** 3.1: which board a signed-in request is about. Without it the server uses the member's first board. */
+const BOARD_HEADER = "X-Brief-Board";
+
+/** The board chosen on screen (3.1), sent with every signed-in request; null leaves it to the server. */
+let chosenBoard: number | null = null;
+
+/**
+ * Chooses the board every following signed-in request is about (3.1). Set before the first request
+ * of a member, so that a post can never land on another board than the one on screen.
+ */
+export function chooseBoard(boardId: number | null): void {
+  chosenBoard = boardId;
+}
 
 async function request(method: string, path: string, body?: unknown, token?: string): Promise<Response> {
   const headers: Record<string, string> = {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (token) headers["Authorization"] = `Bearer ${token}`;
+  // Only with a token: a visitor who is not signed in always reads board 1, and an older server ignores the header.
+  if (token && chosenBoard !== null) headers[BOARD_HEADER] = String(chosenBoard);
 
   let response: Response;
   try {
@@ -99,6 +115,29 @@ export const api = {
   /** What an invitation link says: who sent it, to which address. 400 if it no longer works (2.5). */
   async lookupInvitation(secret: string): Promise<InvitationInfo> {
     return (await request("POST", "/invitations/lookup", { token: secret })).json();
+  },
+
+  /** The boards the signed-in member is on, board 1 first (3.1). */
+  async boards(token: string): Promise<BoardSummary[]> {
+    return (await request("GET", "/boards", undefined, token)).json();
+  },
+
+  /** Creates a board the signed-in member runs, with them as its only member (3.1). */
+  async createBoard(token: string, name: string): Promise<BoardSummary> {
+    return (await request("POST", "/boards", { name }, token)).json();
+  },
+
+  /** The signed-in member leaves a board; their posts on it are deleted. Answers the boards they are still on (3.1). */
+  async leaveBoard(token: string, boardId: number): Promise<BoardSummary[]> {
+    return (await request("POST", `/boards/${boardId}/leave`, undefined, token)).json();
+  },
+
+  /**
+   * The signed-in member joins the board of an invitation (3.1). 403 if it was mailed to another
+   * address than theirs; 400 if it no longer works.
+   */
+  async acceptInvitation(token: string, secret: string): Promise<BoardSummary> {
+    return (await request("POST", "/invitations/accept", { token: secret }, token)).json();
   },
 
   /** The board owner mails an invitation (2.5). */

@@ -47,15 +47,30 @@ public class AccountMails {
         return publicUrl + "/?invite=" + secret;
     }
 
-    /** An invitation to join the board (2.5). */
+    /** An invitation to join board 1, for someone without an account (2.5): the mail of 2.5 to 3.0, word for word. */
     public void sendInvitation(String to, String inviterName, String secret, long days) {
-        mailer.send(new Mail(to, inviterName + " invited you to Brief!",
+        sendInvitation(to, inviterName, null, false, secret, days);
+    }
+
+    /**
+     * An invitation to join a board (3.1.0). {@code boardName} null means board 1, which the mail
+     * calls "Brief!" as it always did. {@code hasAccount}: the address already has an account (on
+     * another board), so the mail asks them to sign in instead of creating one.
+     */
+    public void sendInvitation(String to, String inviterName, String boardName, boolean hasAccount, String secret, long days) {
+        String where = boardName == null ? "Brief!" : "\"" + boardName + "\" on Brief!";
+        // The subject names no board: a name is chosen by whoever created the board, and a subject
+        // line is what a stranger reads first (independent review of 3.1.0). The text names it.
+        String subject = boardName == null ? inviterName + " invited you to Brief!" : inviterName + " invited you to a board on Brief!";
+        mailer.send(new Mail(to, subject,
                 "Hello,\n\n"
-                        + inviterName + " has invited you to Brief!, a small message board where every post fits in 255 characters.\n\n"
-                        + "To create your account, open this link:\n\n"
+                        + inviterName + " has invited you to " + where + ", a small message board where every post fits in 255 characters.\n\n"
+                        + (hasAccount
+                                ? "You already have an account. To join, open this link, signed in to that account:\n\n"
+                                : "To create your account, open this link:\n\n")
                         + invitationLink(secret) + "\n\n"
-                        + "The link works once, for " + (days == 1 ? "one day" : days + " days") + ". "
-                        + "Your account will use this email address, already confirmed.\n\n"
+                        + "The link works once, for " + (days == 1 ? "one day" : days + " days") + "."
+                        + (hasAccount ? "" : " Your account will use this email address, already confirmed.") + "\n\n"
                         + "If you do not know " + inviterName + ", you can ignore this message: nothing happens unless you open the link.\n"));
     }
 

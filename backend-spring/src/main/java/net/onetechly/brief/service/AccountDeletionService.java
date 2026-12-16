@@ -5,7 +5,9 @@ import net.onetechly.brief.entity.Message;
 import net.onetechly.brief.exception.BadRequestException;
 import net.onetechly.brief.exception.ForbiddenException;
 import net.onetechly.brief.exception.NotFoundException;
+import net.onetechly.brief.entity.Board;
 import net.onetechly.brief.repository.AccountRepository;
+import net.onetechly.brief.repository.BoardRepository;
 import net.onetechly.brief.repository.InvitationRepository;
 import net.onetechly.brief.repository.MessageRepository;
 import net.onetechly.brief.security.BoardOwner;
@@ -27,6 +29,10 @@ import java.util.List;
  *   invitations it sent                deleted by the database (on delete cascade, V4)
  *   its board memberships              deleted by the database (on delete cascade, V8)
  *   its posts on every board           deleted here (3.0.0: findByPostedBy is not limited to one board)
+ *   boards it runs (3.1.0)             handed to the member who joined each first, or deleted with
+ *                                      everything on them when nobody else is on them
+ *                                      (BoardService.ownerLeaves; independent review of 3.1.0: a
+ *                                      refusal would have kept the account for good)
  *   a bounce report on its address     deleted here (2.7)
  *   invitations it was created with    deleted here: a mailed one holds the member's address
  *                                      (until the review of 2.5.0 the row stayed, with used_by
@@ -44,20 +50,25 @@ public class AccountDeletionService {
     private final InvitationRepository invitations;
     private final EmailBounces bounces;
     private final BoardOwner owner;
+    private final BoardRepository boards;
+    private final BoardService boardService;
 
     public AccountDeletionService(AccountRepository accounts, MessageRepository messages,
-                                  InvitationRepository invitations, EmailBounces bounces, BoardOwner owner) {
+                                  InvitationRepository invitations, EmailBounces bounces, BoardOwner owner,
+                                  BoardRepository boards, BoardService boardService) {
         this.accounts = accounts;
         this.messages = messages;
         this.invitations = invitations;
         this.bounces = bounces;
         this.owner = owner;
+        this.boards = boards;
+        this.boardService = boardService;
     }
 
     /**
      * Deletes the account and everything that belongs to it. 404 if there is no such account;
      * 403 if the password is wrong (not 401: the caller IS signed in, and a web app that sees
-     * 401 signs its member out); 400 for the board owner, who must hand the board over first.
+     * 401 signs its member out); 400 for the owner of board 1, which a setting names.
      *
      * {@code @Transactional}: the posts, the invitation and the account go together or not at all.
      */
@@ -73,6 +84,10 @@ public class AccountDeletionService {
         List<Message> posts = messages.findByPostedByOrderByMessageIdAsc(accountId);
         if (!posts.isEmpty()) {
             messages.deleteAll(posts);
+        }
+        // 3.1.0: every board the member runs gets a new owner, or goes if nobody else is on it.
+        for (Board board : boards.findByOwnerId(accountId)) {
+            boardService.ownerLeaves(board, accountId);
         }
         invitations.deleteByUsedBy(accountId); // the invitation this member joined with, and the address in it
         if (account.getEmail() != null) {
