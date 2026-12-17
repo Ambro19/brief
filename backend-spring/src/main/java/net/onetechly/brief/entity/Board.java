@@ -39,9 +39,16 @@ public class Board {
     @Column(name = "created_at", nullable = false)
     private Long createdAt;
 
-    /** The member who runs the board (3.1.0). Empty for board 1, whose owner is a setting. */
+    /**
+     * The member who runs the board (3.1.0). For board 1 it is filled at start-up from the setting
+     * BRIEF_OWNER_USERNAME (3.2.0, FirstBoardOwner); until then that setting names its owner.
+     */
     @Column(name = "owner_id")
     private Integer ownerId;
+
+    /** When the operator suspended the board (3.2.0, seconds since 1970); null while it is not suspended. */
+    @Column(name = "suspended_at")
+    private Long suspendedAt;
 
     /** JPA needs a no-argument constructor to create objects from query results. */
     protected Board() {
@@ -68,6 +75,19 @@ public class Board {
 
     public Integer getOwnerId() {
         return ownerId;
+    }
+
+    public Long getSuspendedAt() {
+        return suspendedAt;
+    }
+
+    public boolean isSuspended() {
+        return suspendedAt != null;
+    }
+
+    /** Suspends the board at this time (seconds since 1970), or lifts the suspension with null (3.2.0). */
+    public void setSuspendedAt(Long suspendedAt) {
+        this.suspendedAt = suspendedAt;
     }
 
     /** Hands the board to another member (3.1.0: when its owner leaves it or deletes their account). */

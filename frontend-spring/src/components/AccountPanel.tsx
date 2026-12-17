@@ -58,13 +58,14 @@ export function AccountPanel({
   useReportBusy(busy); // 2.9.2: Refresh leaves the panel alone while this is busy
   const [error, setError] = useState<string | null>(null);
   /**
-   * 3.1: only the owner of board 1, whom a setting names, cannot delete their account. Boards a
-   * member created go to whoever joined them first, or are deleted when nobody else is on them.
-   * A server without boards only says whether they run its one board.
+   * 3.2: only the operator (BRIEF_OWNER_USERNAME) cannot delete their account: they run the
+   * service. Every board a member runs, board 1 included, goes to whoever joined it first, or is
+   * deleted when nobody else is on it (board 1 stays). A 3.1 server does not send is_operator:
+   * there, as in 3.1, the owner of board 1 is the one who cannot.
    */
   const runsBoardOne = boards === null ? profile?.is_owner === true : boards.some((board) => board.board_id === 1 && board.is_owner);
-  const isOwner = runsBoardOne;
-  const runsOthers = boards?.filter((board) => board.board_id !== 1 && board.is_owner) ?? [];
+  const isOperator = profile?.is_operator ?? runsBoardOne;
+  const runsOthers = boards?.filter((board) => board.is_owner && (board.board_id !== 1 || profile?.is_operator === false)) ?? [];
 
   async function deleteAccount() {
     if (!understood) return setError("Tick the box first, to confirm that you mean it.");
@@ -143,10 +144,10 @@ export function AccountPanel({
 
       <div className="card card-danger">
         <h2 className="card-title">Delete your account</h2>
-        {isOwner ? (
+        {isOperator ? (
           <p className="field-note">
-            You run this board, so your account can't be deleted from here: the board would have nobody left who can invite. Hand the board
-            over first (the setting BRIEF_OWNER_USERNAME).
+            You operate this Brief! service, so your account can't be deleted from here. Name another account in the setting
+            BRIEF_OWNER_USERNAME first.
           </p>
         ) : (
           <form

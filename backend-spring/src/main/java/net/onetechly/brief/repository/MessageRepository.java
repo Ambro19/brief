@@ -20,6 +20,15 @@ import java.util.Optional;
  */
 public interface MessageRepository extends JpaRepository<Message, Integer> {
 
+    /** How many posts a board has (3.2.0: the operator page; counts only, never the text). */
+    long countByBoardId(Integer boardId);
+
+    /** How many posts a board has had since a time, in seconds (3.2.0: the operator page). */
+    long countByBoardIdAndTimePostedEpochGreaterThanEqual(Integer boardId, Long since);
+
+    /** How many posts the whole service has had since a time, in seconds (3.2.0: the operator page). */
+    long countByTimePostedEpochGreaterThanEqual(Long since);
+
     /** One post, only if it is on this board. */
     Optional<Message> findByMessageIdAndBoardId(Integer messageId, Integer boardId);
 

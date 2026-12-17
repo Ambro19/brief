@@ -6,6 +6,7 @@ import net.onetechly.brief.entity.BoardMember;
 import net.onetechly.brief.exception.BadRequestException;
 import net.onetechly.brief.exception.ForbiddenException;
 import net.onetechly.brief.repository.BoardMemberRepository;
+import net.onetechly.brief.repository.BoardRepository;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -28,7 +29,9 @@ import java.util.List;
  *                   before this runs (SecurityConfig).
  *
  * A header that is not a number is a 400. A signed-in account that is on no board is refused
- * (403): showing board 1 to someone who is not on it would be the worst answer.
+ * (403): showing board 1 to someone who is not on it would be the worst answer. A board the
+ * operator suspended (3.2.0) is refused too (403), to its members as to everyone: GET /boards,
+ * which does not ask this, tells the web app which board it is and that it is suspended.
  *
  * The controllers ask this once per request and pass the board id to the services, which name it
  * in every query they make. The services never decide the board themselves: that keeps the rule
@@ -42,14 +45,20 @@ public class CurrentBoard {
 
     private final AuthGuard authGuard;
     private final BoardMemberRepository members;
+    private final BoardRepository boards;
 
-    public CurrentBoard(AuthGuard authGuard, BoardMemberRepository members) {
+    public CurrentBoard(AuthGuard authGuard, BoardMemberRepository members, BoardRepository boards) {
         this.authGuard = authGuard;
         this.members = members;
+        this.boards = boards;
     }
 
     /** The id of the board this request reads from and writes to. */
     public int id() {
+        return notSuspended(resolve());
+    }
+
+    private int resolve() {
         Integer callerId = authGuard.currentAccountId();
         if (callerId == null) {
             return Board.FIRST;
@@ -62,6 +71,14 @@ public class CurrentBoard {
             return chosen;
         }
         return boardOf(callerId);
+    }
+
+    /** 3.2.0: a board the operator suspended answers nothing to anyone (403). */
+    private int notSuspended(int boardId) {
+        if (boards.findById(boardId).map(Board::isSuspended).orElse(false)) {
+            throw new ForbiddenException();
+        }
+        return boardId;
     }
 
     /** The board an account is on: its first, by board id. 403 if it is on none. */

@@ -12,6 +12,7 @@ import net.onetechly.brief.exception.BadRequestException;
 import net.onetechly.brief.exception.UnauthorizedException;
 import net.onetechly.brief.security.AuthGuard;
 import net.onetechly.brief.security.CurrentBoard;
+import net.onetechly.brief.service.AccountEmailService;
 import net.onetechly.brief.service.BoardService;
 import net.onetechly.brief.security.ClientAddress;
 import net.onetechly.brief.security.LoginRateLimiter;
@@ -44,10 +45,12 @@ public class InvitationController {
     private final ClientAddress clientAddress;
     private final CurrentBoard board;
     private final BoardService boards;
+    private final AccountEmailService emailService;
 
     public InvitationController(InvitationService invitations, AuthGuard authGuard,
                                 LoginRateLimiter rateLimiter, ClientAddress clientAddress, CurrentBoard board,
-                                BoardService boards) {
+                                BoardService boards, AccountEmailService emailService) {
+        this.emailService = emailService;
         this.invitations = invitations;
         this.authGuard = authGuard;
         this.rateLimiter = rateLimiter;
@@ -64,6 +67,9 @@ public class InvitationController {
     @PostMapping("/invitations")
     public InvitationView invite(@Valid @RequestBody EmailRequest request) {
         int caller = signedInAccount();
+        // 3.2.0: as for posting, an address waiting to be confirmed may not invite (403). Since
+        // anyone may start a board, this keeps invitations from coming out of throwaway accounts.
+        emailService.requireMayPost(caller);
         return invitations.invite(board.id(), caller, request.email());
     }
 
@@ -71,6 +77,7 @@ public class InvitationController {
     @PostMapping("/invitations/link")
     public InvitationLink createLink() {
         int caller = signedInAccount();
+        emailService.requireMayPost(caller); // 3.2.0: same rule as above
         return invitations.createLink(board.id(), caller);
     }
 

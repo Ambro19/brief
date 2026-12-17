@@ -70,9 +70,14 @@ services:
       # "open" lets anyone read and join.
       - key: BRIEF_BOARD
         value: closed
-      # The member who runs the board and sends the invitations: the username of an existing
-      # account (on briefmessage.net: AmbroLum). Set it in the dashboard.
+      # The operator of the service (3.2), and the first owner of board 1: the username of an
+      # existing account (on briefmessage.net: AmbroLum). Set it in the dashboard.
       - key: BRIEF_OWNER_USERNAME
+        sync: false
+      # 3.2: "open" lets newcomers start a board of their own without an invitation (the front
+      # page then offers "Start a board"). Empty or "invitation": joining needs an invitation.
+      # Set it in the dashboard when you are ready to open the front door.
+      - key: BRIEF_SIGNUP
         sync: false
       # The database, as one connection string on Render's private network. The application
       # turns it into the JDBC settings it needs when it starts (config/DatabaseUrl.java).

@@ -9,6 +9,8 @@ import type {
   PublicAccount,
   PushSubscriptionJson,
   ServerInfo,
+  OperatorBoard,
+  OperatorSummary,
   Session,
   SignedInSession,
 } from "./types";
@@ -88,7 +90,7 @@ export const api = {
    */
   async serverInfo(): Promise<ServerInfo> {
     const body =
-      (await jsonOrNull<{ password_policy?: string; email?: string; board?: string; sessions?: string; push?: string; account_changes?: string }>(
+      (await jsonOrNull<{ password_policy?: string; email?: string; board?: string; sessions?: string; push?: string; account_changes?: string; signup?: string }>(
         await request("GET", "/health"),
       )) ?? {};
     return {
@@ -98,17 +100,20 @@ export const api = {
       sessions: body.sessions === "kept",
       push: body.push === "on",
       accountChanges: body.account_changes === "on",
+      signup: body.signup === "open" ? "open" : "invitation",
     };
   },
 
   /**
    * Creates an account. The email address and the invitation are sent only when given, so a
-   * request to an older server carries only the fields it knows.
+   * request to an older server carries only the fields it knows. 3.2: with `board`, the account
+   * starts a board of that name and runs it.
    */
-  async register(username: string, password: string, email?: string, invitation?: string): Promise<void> {
+  async register(username: string, password: string, email?: string, invitation?: string, board?: string): Promise<void> {
     const body: Record<string, string> = { username, password };
     if (email) body.email = email;
     if (invitation) body.invitation = invitation;
+    if (board) body.board = board;
     await request("POST", "/register", body);
   },
 
@@ -120,6 +125,16 @@ export const api = {
   /** The boards the signed-in member is on, board 1 first (3.1). */
   async boards(token: string): Promise<BoardSummary[]> {
     return (await request("GET", "/boards", undefined, token)).json();
+  },
+
+  /** The operator page (3.2): counts for the whole service. 403 for anyone but the operator. */
+  async operatorSummary(token: string): Promise<OperatorSummary> {
+    return (await request("GET", "/operator/summary", undefined, token)).json();
+  },
+
+  /** The operator suspends a board, or lifts its suspension (3.2). */
+  async setBoardSuspended(token: string, boardId: number, suspended: boolean): Promise<OperatorBoard> {
+    return (await request("POST", `/operator/boards/${boardId}/${suspended ? "suspend" : "lift"}`, undefined, token)).json();
   },
 
   /** Creates a board the signed-in member runs, with them as its only member (3.1). */

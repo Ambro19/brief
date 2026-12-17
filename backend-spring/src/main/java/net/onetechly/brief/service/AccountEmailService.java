@@ -109,7 +109,8 @@ public class AccountEmailService {
         return new Profile(account.getAccountId(), account.getUsername(), account.getEmail(),
                 account.isEmailVerified(), mayPost(account), owner.isOwner(account),
                 account.getEmail() != null && bounces.isBounced(account.getEmail()),
-                pending, pending != null && bounces.isBounced(pending), step);
+                pending, pending != null && bounces.isBounced(pending), step,
+                owner.isOwner(account)); // 3.2.0: BRIEF_OWNER_USERNAME names the operator
     }
 
     /** 2.9: when expired pending addresses were last cleared (seconds), so that it happens at most once an hour. */

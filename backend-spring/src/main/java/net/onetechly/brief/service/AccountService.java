@@ -16,6 +16,7 @@ import net.onetechly.brief.repository.AccountRepository;
 import net.onetechly.brief.repository.BoardMemberRepository;
 import net.onetechly.brief.security.BoardAccess;
 import net.onetechly.brief.security.BoardOwner;
+import net.onetechly.brief.security.Signup;
 import net.onetechly.brief.security.EmailPolicy;
 import net.onetechly.brief.security.PasswordPolicy;
 import net.onetechly.brief.security.UsernamePolicy;
@@ -57,12 +58,14 @@ public class AccountService {
     private final BoardOwner owner;
     private final EmailBounces bounces;
     private final BoardMemberRepository members;
+    private final Signup signup;
+    private final BoardService boardService;
 
     /** Constructor injection: Spring sees the parameters and passes in the objects it created. */
     public AccountService(AccountRepository accounts, UsernamePolicy usernamePolicy, PasswordPolicy passwordPolicy,
                           EmailPolicy emailPolicy, BoardAccess board, AccountEmailService emailService,
                           InvitationService invitations, BoardOwner owner, EmailBounces bounces,
-                          BoardMemberRepository members) {
+                          BoardMemberRepository members, Signup signup, BoardService boardService) {
         this.accounts = accounts;
         this.usernamePolicy = usernamePolicy;
         this.passwordPolicy = passwordPolicy;
@@ -73,6 +76,8 @@ public class AccountService {
         this.owner = owner;
         this.bounces = bounces;
         this.members = members;
+        this.signup = signup;
+        this.boardService = boardService;
     }
 
     /**
@@ -90,10 +95,21 @@ public class AccountService {
     @Transactional
     public AccountResponse register(Registration registration) {
         // The invitation comes first: without one, nothing else about the request is answered.
+        // 3.2.0: except when the newcomer starts a board of their own and BRIEF_SIGNUP=open.
         Invitation invitation = null;
-        boolean invitationGiven = registration.invitation() != null && !registration.invitation().isBlank();
-        if (invitationGiven || board.isClosed()) {
+        boolean invitationGiven = registration.hasInvitation();
+        boolean starting = registration.startsBoard();
+        if (invitationGiven && starting) {
+            throw new BadRequestException(); // one or the other: join a board, or start one
+        }
+        boolean startsWithoutInvitation = starting && (signup.isOpen() || !board.isClosed());
+        if (invitationGiven || (board.isClosed() && !startsWithoutInvitation)) {
             invitation = invitations.usable(registration.invitation()).orElseThrow(ForbiddenException::new);
+        }
+        // 3.2.0: the board name is checked before anything is stored (400, same rules as POST /boards).
+        String boardName = starting ? BoardService.cleanName(registration.board()) : null;
+        if (starting && invitation == null && board.isClosed()) {
+            boardService.requireSignupCapacity(); // 429: too many new boards in the last hour, from everyone
         }
         String invitedAddress = invitation == null ? null : invitation.getEmail();
         if (!usernamePolicy.accepts(registration.username())) {
@@ -157,9 +173,14 @@ public class AccountService {
             invitations.markUsed(invitation, saved.getAccountId()); // an invitation works once
         }
         // 3.0.0: the new member joins the board the invitation is for; without one (an open
-        // board), board 1. Same transaction: there is never an account that is on no board.
-        int boardId = invitation == null ? Board.FIRST : invitation.getBoardId();
-        members.save(new BoardMember(boardId, saved.getAccountId(), invitations.now()));
+        // board), board 1. 3.2.0: or the board they start, which they run. Same transaction:
+        // there is never an account that is on no board.
+        if (boardName != null) {
+            boardService.create(saved.getAccountId(), boardName);
+        } else {
+            int boardId = invitation == null ? Board.FIRST : invitation.getBoardId();
+            members.save(new BoardMember(boardId, saved.getAccountId(), invitations.now()));
+        }
         if (email != null && invitedAddress == null) {
             emailService.startVerification(saved); // mail the link that confirms the address
         }

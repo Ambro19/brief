@@ -206,6 +206,8 @@ public class InvitationService {
         }
         return invitations.findByTokenHash(AccountTokens.hash(secret.trim()))
                 .filter(found -> found.isUsableAt(now()))
+                // 3.2.0: not for a board the operator suspended.
+                .filter(found -> boards.findById(found.getBoardId()).map(board -> !board.isSuspended()).orElse(false))
                 // Sent by the member who runs its board now: an owner who loses a board (or the setting
                 // naming another member, for board 1) takes their unused invitations with them.
                 .filter(found -> accounts.findById(found.getInviterId())

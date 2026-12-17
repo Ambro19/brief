@@ -14,6 +14,7 @@ import net.onetechly.brief.exception.ForbiddenException;
 import net.onetechly.brief.security.AuthGuard;
 import net.onetechly.brief.security.CurrentBoard;
 import net.onetechly.brief.security.BoardAccess;
+import net.onetechly.brief.security.Signup;
 import net.onetechly.brief.security.ClientAddress;
 import net.onetechly.brief.security.JwtService;
 import net.onetechly.brief.security.LoginRateLimiter;
@@ -60,11 +61,13 @@ public class AccountController {
     private final Sessions sessions;
     private final CurrentBoard currentBoard;
 
+    private final Signup signup;
+
     public AccountController(AccountService accountService, MessageService messageService,
                              MentionService mentionService, JwtService jwtService,
                              LoginRateLimiter loginRateLimiter, ClientAddress clientAddress, BoardAccess board,
                              InvitationService invitationService, AccountDeletionService deletionService,
-                             AuthGuard authGuard, Sessions sessions, CurrentBoard currentBoard) {
+                             AuthGuard authGuard, Sessions sessions, CurrentBoard currentBoard, Signup signup) {
         this.accountService = accountService;
         this.messageService = messageService;
         this.mentionService = mentionService;
@@ -77,6 +80,7 @@ public class AccountController {
         this.authGuard = authGuard;
         this.sessions = sessions;
         this.currentBoard = currentBoard;
+        this.signup = signup;
     }
 
     /**
@@ -86,11 +90,20 @@ public class AccountController {
      *
      * On a closed board (2.4): 403 without the right invitation code, and 429 after too many
      * wrong codes from one address, so the code cannot be found by trying.
+     *
+     * 3.2.0: with "board" (a name) and BRIEF_SIGNUP=open, no invitation is needed: the newcomer
+     * starts that board and runs it. 429 after five from one address within 15 minutes.
      */
     @PostMapping("/register")
     public AccountResponse register(@Valid @RequestBody Registration registration, HttpServletRequest request) {
-        boolean invitationGiven = registration.invitation() != null && !registration.invitation().isBlank();
-        if (board.isClosed() || invitationGiven) {
+        boolean invitationGiven = registration.hasInvitation();
+        // 3.2.0: starting a board needs no invitation where sign-up is open (or the board is). It
+        // is counted per address instead: five new boards from one address, then 15 minutes' wait.
+        boolean startsWithoutInvitation = !invitationGiven && registration.startsBoard()
+                && (signup.isOpen() || !board.isClosed());
+        if (startsWithoutInvitation) {
+            loginRateLimiter.acquire(LoginRateLimiter.keyForAction("start", clientAddress.of(request))); // 429 when over
+        } else if (board.isClosed() || invitationGiven) {
             // Invitation links cannot be guessed (256 random bits), but the attempts are counted
             // anyway, as with logins: five bad ones from an address and it waits 15 minutes.
             String attemptKey = LoginRateLimiter.keyForAction("invite", clientAddress.of(request));

@@ -11,6 +11,7 @@ import net.onetechly.brief.repository.BoardMemberRepository;
 import net.onetechly.brief.repository.BoardRepository;
 import net.onetechly.brief.security.BoardAccess;
 import net.onetechly.brief.security.BoardOwner;
+import net.onetechly.brief.security.Signup;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -47,11 +48,13 @@ public class StartupReport implements ApplicationRunner {
     private final Vapid vapid;
     private final BoardRepository boards;
     private final BoardMemberRepository members;
+    private final Signup signup;
 
     public StartupReport(@Value("${spring.datasource.url}") String datasourceUrl,
                          BoardAccess board, Mailer mailer, AccountMails mails, BoardOwner owner,
                          AccountRepository accounts, ResendWebhookVerifier webhook, Vapid vapid,
-                         BoardRepository boards, BoardMemberRepository members) {
+                         BoardRepository boards, BoardMemberRepository members, Signup signup) {
+        this.signup = signup;
         this.datasourceUrl = datasourceUrl;
         this.board = board;
         this.mailer = mailer;
@@ -76,6 +79,7 @@ public class StartupReport implements ApplicationRunner {
             log.info(line);
         }
         log.info(describeBoard(board.isClosed()));
+        log.info(describeSignup(signup.isOpen()));
         if (board.isClosedByOldCode()) {
             log.warn("The board is closed because BRIEF_INVITE_CODE is set. Since 2.5 nobody types that code any more: "
                     + "members join through invitation links. Set BRIEF_BOARD=closed and delete BRIEF_INVITE_CODE.");
@@ -122,6 +126,13 @@ public class StartupReport implements ApplicationRunner {
         }
     }
 
+    /** A sentence saying who may start a board (3.2.0). */
+    public static String describeSignup(boolean open) {
+        return open
+                ? "Sign-up: open. Anyone can create an account by starting a board of their own; other boards still need an invitation."
+                : "Sign-up: by invitation (BRIEF_SIGNUP=open lets newcomers start their own boards).";
+    }
+
     /** A sentence saying who can use the board. */
     public static String describeBoard(boolean closed) {
         return closed
@@ -134,8 +145,8 @@ public class StartupReport implements ApplicationRunner {
      * members", N being everyone who had an account: migration V8 put them all on board 1.
      */
     private void reportBoards() {
-        log.info("Boards: {}. Board 1 has {} members. Every post and invitation belongs to a board.",
-                boards.count(), members.countByBoardId(Board.FIRST));
+        log.info("Boards: {}. Board 1 has {} members. Suspended: {}. Every post and invitation belongs to a board.",
+                boards.count(), members.countByBoardId(Board.FIRST), boards.countBySuspendedAtIsNotNull());
         if (owner.isConfigured()) {
             accounts.findByUsernameKey(owner.usernameKey())
                     .filter(account -> !members.existsByBoardIdAndAccountId(Board.FIRST, account.getAccountId()))
@@ -156,29 +167,41 @@ public class StartupReport implements ApplicationRunner {
             return;
         }
         accounts.findByUsernameKey(owner.usernameKey()).ifPresentOrElse(
-                account -> log.info("Owner: {}. Invitations are sent in this name.", account.getUsername()),
+                account -> log.info("Operator: {}. Sees the operator page; runs board 1 until it is handed over.",
+                        account.getUsername()),
                 () -> log.warn("Owner: BRIEF_OWNER_USERNAME names \"{}\", but no account has that name. "
                         + "Nobody can invite until it names an existing account.", owner.usernameKey()));
     }
 
     /**
-     * A sentence naming the database, safe to log: anything after "?" is cut off, because that
-     * is where a JDBC address can carry a user name or password.
+     * A sentence naming the database, safe to log. 3.2.0: for a database on another machine it
+     * names only the kind of database. Its address (host, port, database name) and anything that
+     * may follow it (a user name, a password) never reach the log: the log is read in places, such
+     * as the hosting dashboard, where a database address is one step from a break-in. Before 3.2.0
+     * the host and port were shown and only what followed "?" was cut off.
      */
     public static String describe(String jdbcUrl) {
         String url = jdbcUrl == null ? "" : jdbcUrl;
         int options = url.indexOf('?');
         String shown = options < 0 ? url : url.substring(0, options);
         if (url.startsWith("jdbc:postgresql:")) {
-            return "Database: PostgreSQL, " + shown.substring("jdbc:postgresql:".length()) + ".";
+            return "Database: PostgreSQL (address and credentials hidden).";
         }
         if (url.startsWith("jdbc:h2:mem:")) {
             return "Database: H2 in memory. Everything is forgotten when the application stops.";
         }
         if (isLocalFile(url)) {
-            return "Database: H2 file " + shown.substring("jdbc:h2:file:".length()) + " on this machine.";
+            String file = shown.substring("jdbc:h2:file:".length());
+            int settings = file.indexOf(';'); // ";USER=...;PASSWORD=..." may follow the file name
+            return "Database: H2 file " + (settings < 0 ? file : file.substring(0, settings)) + " on this machine.";
         }
-        return "Database: " + shown + ".";
+        if (url.isBlank()) {
+            return "Database: not set.";
+        }
+        // Another kind (MySQL, say): its name only, e.g. "jdbc:mysql" from "jdbc:mysql://host/db".
+        int colon = url.indexOf(':', "jdbc:".length());
+        String kind = url.startsWith("jdbc:") && colon > 0 ? url.substring(0, colon) : "unknown";
+        return "Database: " + kind + " (address and credentials hidden).";
     }
 
     public static boolean isLocalFile(String jdbcUrl) {

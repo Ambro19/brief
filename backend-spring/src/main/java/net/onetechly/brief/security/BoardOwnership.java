@@ -9,10 +9,13 @@ import org.springframework.stereotype.Component;
 /**
  * Who runs a board (3.1.0): may invite onto it, see and withdraw its invitations.
  *
- *   board 1:          the member named by BRIEF_OWNER_USERNAME (security/BoardOwner), as in 2.5 to
- *                     3.0. Board 1 existed before boards had owners, and that setting is how
- *                     briefmessage.net is run; its owner_id column stays empty.
- *   any other board:  the member stored in its owner_id (V9): whoever created it.
+ *   every board:      the member stored in its owner_id (V9): whoever created it, or whoever it
+ *                     was handed to.
+ *   board 1, until    the member named by BRIEF_OWNER_USERNAME (security/BoardOwner), as in 2.5 to
+ *   its owner_id      3.1. Board 1 existed before boards had owners; from 3.2.0 the start-up
+ *   is filled:        writes that member into its owner_id (FirstBoardOwner), and from then on
+ *                     board 1 is an ordinary board: its owner can hand it over by leaving it.
+ *                     The setting then names the operator of the service, not an owner.
  *
  * One place answers the question, so that the invitations, the profile (is_owner) and deleting an
  * account cannot disagree about it.
@@ -40,11 +43,10 @@ public class BoardOwnership {
         if (account == null) {
             return false;
         }
-        if (boardId == Board.FIRST) {
-            return firstBoardOwner.isOwner(account);
-        }
         return boards.findById(boardId)
-                .map(board -> account.getAccountId().equals(board.getOwnerId()))
+                .map(board -> board.getOwnerId() != null
+                        ? account.getAccountId().equals(board.getOwnerId())
+                        : boardId == Board.FIRST && firstBoardOwner.isOwner(account))
                 .orElse(false);
     }
 }

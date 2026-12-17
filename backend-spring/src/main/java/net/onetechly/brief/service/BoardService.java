@@ -6,6 +6,7 @@ import net.onetechly.brief.entity.Board;
 import net.onetechly.brief.entity.BoardMember;
 import net.onetechly.brief.entity.Message;
 import net.onetechly.brief.exception.BadRequestException;
+import net.onetechly.brief.exception.ForbiddenException;
 import net.onetechly.brief.exception.NotFoundException;
 import net.onetechly.brief.repository.AccountRepository;
 import net.onetechly.brief.repository.BoardMemberRepository;
@@ -31,9 +32,8 @@ import java.util.function.LongSupplier;
  *
  * A board always has someone who runs it (independent review of 3.1.0). When its owner leaves it,
  * or deletes their account, it goes to the member who joined it first among those left; with
- * nobody left, the board is deleted with everything on it ({@link #ownerLeaves}). Board 1 is the
- * exception: the setting BRIEF_OWNER_USERNAME runs it, so its owner can neither leave it nor
- * delete their account (as since 2.5).
+ * nobody left, the board is deleted with everything on it ({@link #ownerLeaves}). 3.2.0: board 1
+ * too; only the operator (BRIEF_OWNER_USERNAME) cannot delete their account.
  */
 @Service
 public class BoardService {
@@ -66,6 +66,24 @@ public class BoardService {
         this.ownership = ownership;
         this.messages = messages;
         this.clockSeconds = clockSeconds;
+    }
+
+    /**
+     * Open sign-up stops when this many boards were created in the last hour (3.2.0). All new boards
+     * count, those members create with POST /boards included: a safety valve for the whole service.
+     */
+    public static final int SIGNUP_BOARDS_PER_HOUR = 60;
+
+    /**
+     * 3.2.0 (independent review): a cap on open sign-up by the number of boards created lately, kept in the
+     * database, so that it holds across instances and restarts, whatever happens to the per-address
+     * counts in memory. 429 when the last hour has seen as many new boards as the cap.
+     */
+    public void requireSignupCapacity() {
+        long hourAgo = clockSeconds.getAsLong() - 3600;
+        if (boards.countByCreatedAtGreaterThanEqual(hourAgo) >= SIGNUP_BOARDS_PER_HOUR) {
+            throw new net.onetechly.brief.exception.TooManyRequestsException(15 * 60);
+        }
     }
 
     /** The boards this member is on, board 1 first, then in the order they were created. */
@@ -110,8 +128,9 @@ public class BoardService {
      * deletes them everywhere). Returns the boards they are still on.
      *
      *   404  they are not on it
-     *   400  it is their only board (an account on no board could do nothing), or it is board 1
-     *        and they run it (its owner is a setting)
+     *   400  it is their only board (an account on no board could do nothing)
+     *   403  the operator suspended it (3.2.0, independent review): nothing on it changes, the
+     *        members and their posts included, until the suspension is lifted
      *
      * A board they run goes to the member who joined it first, or is deleted if nobody is left.
      */
@@ -119,19 +138,21 @@ public class BoardService {
     public List<BoardView> leave(int boardId, int accountId) {
         Account account = accounts.findById(accountId).orElseThrow(NotFoundException::new);
         BoardMember membership = members.findByBoardIdAndAccountId(boardId, accountId).orElseThrow(NotFoundException::new);
+        if (boards.findById(boardId).map(Board::isSuspended).orElse(false)) {
+            throw new ForbiddenException();
+        }
         if (members.findByAccountIdOrderByBoardIdAsc(accountId).size() <= 1) {
             throw new BadRequestException();
         }
-        if (boardId == Board.FIRST && ownership.isOwner(Board.FIRST, account)) {
-            throw new BadRequestException();
-        }
+        // Asked before the membership goes: board 1 may still be run through the setting (3.2.0).
+        boolean runsIt = ownership.isOwner(boardId, account);
         List<Message> posts = messages.findByBoardIdAndPostedByOrderByMessageIdAsc(boardId, accountId);
         if (!posts.isEmpty()) {
             messages.deleteAll(posts);
         }
         members.delete(membership);
         Board board = boards.findById(boardId).orElseThrow(NotFoundException::new);
-        if (Integer.valueOf(accountId).equals(board.getOwnerId())) {
+        if (runsIt) {
             ownerLeaves(board, accountId);
         }
         return boardsOf(accountId);
@@ -140,13 +161,18 @@ public class BoardService {
     /**
      * A board whose owner is going (leaving it, or deleting their account): handed to the member
      * who joined it first among the others, or deleted, with everything on it, if there are none.
-     * Not for board 1, whose owner is a setting. Runs in the caller's transaction.
+     * Runs in the caller's transaction.
      */
     public void ownerLeaves(Board board, int ownerId) {
         Optional<BoardMember> next =
                 members.findFirstByBoardIdAndAccountIdNotOrderByJoinedAtAscMemberIdAsc(board.getBoardId(), ownerId);
         if (next.isPresent()) {
             board.setOwnerId(next.get().getAccountId());
+            boards.save(board);
+        } else if (board.getBoardId() == Board.FIRST) {
+            // Board 1 is never deleted: visitors of an open board read it, and newcomers there join it.
+            // With nobody left it goes back to the setting BRIEF_OWNER_USERNAME (BoardOwnership).
+            board.setOwnerId(null);
             boards.save(board);
         } else {
             boards.delete(board); // the database takes its members, posts and invitations with it (V8)
@@ -184,6 +210,6 @@ public class BoardService {
 
     private BoardView viewOf(Board board, Account account) {
         return new BoardView(board.getBoardId(), board.getName(), ownership.isOwner(board.getBoardId(), account),
-                (int) members.countByBoardId(board.getBoardId()));
+                (int) members.countByBoardId(board.getBoardId()), board.isSuspended());
     }
 }

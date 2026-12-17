@@ -88,6 +88,7 @@ public abstract class ApiTestBase {
         jdbc.execute("delete from invitation");
         jdbc.execute("delete from mention");
         jdbc.execute("delete from message");
+        jdbc.execute("update board set owner_id = null, suspended_at = null where board_id = 1"); // 3.2.0
         jdbc.execute("delete from board_member");              // 3.0.0
         jdbc.execute("delete from account");
         jdbc.execute("delete from board where board_id > 1");  // 3.0.0: board 1 (from migration V8) stays
@@ -219,6 +220,16 @@ public abstract class ApiTestBase {
         return "{\"username\":\"" + username + "\",\"password\":\"" + password + "\""
                 + (email == null ? "" : ",\"email\":\"" + email + "\"")
                 + ",\"invitation\":\"" + invitation + "\"}";
+    }
+
+    /** 3.2.0: a registration that starts a board of this name, without an invitation. */
+    protected static String startBoardJson(String username, String password, String email, String board) {
+        try {
+            return new ObjectMapper().writeValueAsString(java.util.Map.of(
+                    "username", username, "password", password, "email", email, "board", board));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     protected static String emailJson(String email) {

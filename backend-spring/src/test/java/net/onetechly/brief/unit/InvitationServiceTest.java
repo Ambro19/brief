@@ -76,6 +76,9 @@ class InvitationServiceTest {
         table = mock(InvitationRepository.class);
         accounts = mock(AccountRepository.class);
         boards = mock(BoardRepository.class);
+        // 3.2.0: every board exists and has no stored owner unless a test says otherwise; board 1 is
+        // then run through the setting, and invitations check that their board is not suspended.
+        when(boards.findById(anyInt())).thenAnswer(call -> Optional.of(new Board("Board", null, 1L)));
         members = mock(BoardMemberRepository.class);
         stored(OWNER, "AmbroLum", null);
         Account gilberto = stored(MEMBER, "Gilberto", "gil@example.test");

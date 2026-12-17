@@ -33,7 +33,11 @@ const PLAIN_SERVER: ServerInfo = {
   sessions: false,
   push: false,
   accountChanges: false,
+  signup: "invitation",
 };
+
+/** 3.2: the longest board name, as the server counts it (BoardService.NAME_MAX). */
+const BOARD_NAME_MAX = 60;
 
 /** Says what is wrong with a new password, or null if it meets the server's rule. Mirrors PasswordPolicy.java. */
 export function passwordProblem(password: string, username: string, policy: PasswordPolicy): string | null {
@@ -55,7 +59,7 @@ function waitText(seconds: number | null): string {
 type Note = { text: string; tone: "plain" | "good" | "bad" };
 
 /** The fields that have such a line. */
-type FieldName = "username" | "email" | "password";
+type FieldName = "username" | "email" | "password" | "board";
 
 /** An invitation link this page was opened with, and what the server said about it (2.5). */
 export interface OpenInvitation {
@@ -76,16 +80,19 @@ interface Props {
   onResetClosed: (passwordChanged: boolean) => void;
   /** The invitation this page was opened with, or null. With one the panel opens on "Create account" (2.5). */
   invitation: OpenInvitation | null;
+  /** 3.2: which form to open on, when there is no link that decides it (the front page's buttons). */
+  initialMode?: "signin" | "register";
 }
 
-export function AuthPanel({ onSignedIn, takenUsernames, server, resetSecret, onResetClosed, invitation }: Props) {
+export function AuthPanel({ onSignedIn, takenUsernames, server, resetSecret, onResetClosed, invitation, initialMode }: Props) {
   // 3.1: an invitation to an address that already has an account opens on "Sign in": that member
   // joins with the account they have (the board then offers it), and does not make a second one.
   const [mode, setMode] = useState<Mode>(
-    resetSecret ? "reset" : invitation && !invitation.info.has_account ? "register" : "signin",
+    resetSecret ? "reset" : invitation ? (invitation.info.has_account ? "signin" : "register") : (initialMode ?? "signin"),
   );
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
+  const [boardName, setBoardName] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [showPasswords, setShowPasswords] = useState(false);
@@ -111,6 +118,7 @@ export function AuthPanel({ onSignedIn, takenUsernames, server, resetSecret, onR
   const emailInput = useRef<HTMLInputElement>(null);
   const passwordInput = useRef<HTMLInputElement>(null);
   const confirmInput = useRef<HTMLInputElement>(null);
+  const boardInput = useRef<HTMLInputElement>(null);
 
   const info = server ?? PLAIN_SERVER;
   const policy = info.passwordPolicy;
@@ -119,8 +127,14 @@ export function AuthPanel({ onSignedIn, takenUsernames, server, resetSecret, onR
   /** The address an invitation was mailed to: fixed, and already confirmed. */
   const invitedAddress = invitation?.info.email ?? null;
   const asksEmail = registering && info.email !== "none" && invitedAddress === null;
-  /** A closed board, and no invitation: there is no form to fill in, only the way to get an invitation. */
-  const needsInvitation = registering && info.board === "closed" && invitation === null;
+  /**
+   * 3.2: a closed board, no invitation, and sign-up open: creating an account starts a board of
+   * one's own. The form asks for the board's name as well.
+   */
+  const startsBoard = registering && info.board === "closed" && invitation === null && info.signup === "open";
+  /** A closed board, no invitation, sign-up by invitation: no form, only the way to get an invitation. */
+  const needsInvitation = registering && info.board === "closed" && invitation === null && !startsBoard;
+  const cleanBoardName = boardName.trim().replace(/\s+/g, " ");
   const name = username.trim();
   const address = email.trim();
   const nameIsValid = USERNAME_RULE.test(name);
@@ -180,6 +194,7 @@ export function AuthPanel({ onSignedIn, takenUsernames, server, resetSecret, onR
     username: usernameInput,
     email: emailInput,
     password: passwordInput,
+    board: boardInput,
   };
 
   /** Shows a message under the field it is about, and puts the cursor there. */
@@ -214,6 +229,9 @@ export function AuthPanel({ onSignedIn, takenUsernames, server, resetSecret, onR
 
   async function submitSignInOrRegister() {
     if (registering) {
+      if (startsBoard && cleanBoardName === "") return reject("Name your board: your team, family or club.", "board");
+      if (startsBoard && [...cleanBoardName].length > BOARD_NAME_MAX)
+        return reject(`Use a board name of at most ${BOARD_NAME_MAX} characters.`, "board");
       if (!nameIsValid) return reject(`Choose a username of ${USERNAME_HINT.toLowerCase()}`, "username");
       if (nameIsTaken) return reject(`"${name}" is already taken. Try another username.`, "username");
       if (asksEmail && address === "" && info.email === "required") return reject("Enter your email address.", "email");
@@ -231,7 +249,7 @@ export function AuthPanel({ onSignedIn, takenUsernames, server, resetSecret, onR
     let accountCreated = false;
     try {
       if (registering) {
-        await api.register(name, password, asksEmail ? address : undefined, invitation?.secret);
+        await api.register(name, password, asksEmail ? address : undefined, invitation?.secret, startsBoard ? cleanBoardName : undefined);
         accountCreated = true;
       }
       const session = await api.login(name, password, stay && info.sessions); // 2.8: a 30-day session
@@ -241,6 +259,8 @@ export function AuthPanel({ onSignedIn, takenUsernames, server, resetSecret, onR
       const status = problem instanceof ApiError ? problem.status : null;
       if (problem instanceof NetworkError) {
         setError("The server isn't responding. Check that the API is running, then try again.");
+      } else if (registering && !accountCreated && status === 403 && startsBoard) {
+        setError("New boards can't be started here right now. Ask someone on Brief! to invite you instead.");
       } else if (registering && !accountCreated && status === 403) {
         setError("This invitation no longer works: it was used, withdrawn, or it expired. Ask the person who invited you for a new one.");
       } else if (registering && !accountCreated && status === 429) {
@@ -253,7 +273,9 @@ export function AuthPanel({ onSignedIn, takenUsernames, server, resetSecret, onR
         );
       } else if (registering && !accountCreated && status === 400) {
         // The server answers 400 without saying which rule was broken. What this form could not check itself:
-        if (invitedAddress !== null)
+        if (startsBoard)
+          setError(`"${name}" or the email address may already be in use, or the board name has a character that isn't allowed. Check them and try again.`);
+        else if (invitedAddress !== null)
           // Review of 2.5.0: the invited address may have found an account in the meantime, so say both.
           reject(`"${name}" is already taken, or ${invitedAddress} already has an account. Try another username, or sign in.`, "username");
         else if (!asksEmail) reject(`"${name}" is already taken. Try another username.`, "username");
@@ -346,7 +368,7 @@ export function AuthPanel({ onSignedIn, takenUsernames, server, resetSecret, onR
             Sign in
           </button>
           <button type="button" role="tab" aria-selected={mode === "register"} onClick={() => switchMode("register")}>
-            Create account
+            {info.board === "closed" && invitation === null && info.signup === "open" ? "Start a board" : "Create account"}
           </button>
         </div>
       ) : (
@@ -417,6 +439,27 @@ export function AuthPanel({ onSignedIn, takenUsernames, server, resetSecret, onR
             submit();
           }}
         >
+          {startsBoard && (
+            <>
+              <label htmlFor="auth-board">Board name</label>
+              <input
+                id="auth-board"
+                ref={boardInput}
+                type="text"
+                autoComplete="off"
+                maxLength={BOARD_NAME_MAX + 10}
+                placeholder="The Okafor family, Design team…"
+                aria-describedby="auth-board-note"
+                aria-invalid={fieldProblem?.field === "board" || undefined}
+                value={boardName}
+                onChange={(event) => edited(setBoardName, event.target.value)}
+              />
+              <p className="field-note" id="auth-board-note" data-tone={fieldProblem?.field === "board" ? "bad" : "plain"} aria-live="polite">
+                {fieldProblem?.field === "board" ? fieldProblem.text : "Your team, family or club. Only the people you invite will see what's on it."}
+              </p>
+            </>
+          )}
+
           {(mode === "signin" || registering) && (
             <>
               <label htmlFor="auth-username">Username</label>
@@ -555,7 +598,9 @@ export function AuthPanel({ onSignedIn, takenUsernames, server, resetSecret, onR
             {busy || waitingForServer
               ? "One moment…"
               : registering
-                ? "Create account"
+                ? startsBoard
+                  ? "Create account and board"
+                  : "Create account"
                 : mode === "forgot"
                   ? "Mail me a link"
                   : mode === "reset"
@@ -564,7 +609,9 @@ export function AuthPanel({ onSignedIn, takenUsernames, server, resetSecret, onR
           </button>
           {registering && (
             <p className="field-note auth-after">
-              {invitedAddress !== null
+              {startsBoard
+                ? "You'll be signed in at once. To post and invite people, open the link we mail you."
+                : invitedAddress !== null
                 ? "You'll be signed in, and can post, at once."
                 : asksEmail && info.email === "required"
                   ? "You'll be signed in at once. To post, open the link we mail you."

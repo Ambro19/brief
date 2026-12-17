@@ -305,8 +305,48 @@ class OwnBoardsTest extends ApiTestBase {
         assertEquals(400, send("POST", "/boards/1/leave", null, bob).statusCode(), "bob's only board");
         assertEquals(404, send("POST", "/boards/" + CLUB + "/leave", null, bob).statusCode(), "bob is not on the club");
         assertEquals(200, send("POST", "/invitations/accept", tokenJson(linkSecret(alice, CLUB)), owner).statusCode());
-        assertEquals(400, send("POST", "/boards/1/leave", null, owner).statusCode(), "the owner of board 1 is a setting");
         assertEquals(401, send("POST", "/boards/1/leave", null, null).statusCode());
+    }
+
+    @Test
+    void boardOneIsAnOrdinaryBoardItsOwnerCanHandOver() throws Exception {
+        // 3.2.0: the member named by BRIEF_OWNER_USERNAME runs board 1 until they leave it; then it
+        // goes, like any board, to the member who joined it first.
+        assertEquals(200, send("POST", "/invitations/accept", tokenJson(linkSecret(alice, CLUB)), owner).statusCode());
+        assertEquals(200, send("POST", "/boards/1/leave", null, owner).statusCode(), "board 1 can be left by its owner");
+        Integer newOwner = jdbc.queryForObject("select owner_id from board where board_id = 1", Integer.class);
+        Integer firstJoined = jdbc.queryForObject("select account_id from board_member where board_id = 1 "
+                + "order by joined_at, member_id fetch first 1 rows only", Integer.class);
+        assertEquals(firstJoined, newOwner, "handed to the member who joined it first");
+        assertEquals(1, jdbc.queryForObject("select count(*) from board where board_id = 1", Integer.class), "board 1 stays");
+        assertEquals(ALICE, newOwner, "alice was invited first");
+        assertTrue(mapper.readTree(send("GET", "/me", null, alice).body()).get("is_owner").asBoolean(), "the stored owner runs it now");
+        assertEquals(200, send("POST", "/invitations", emailJson("carl@example.test"), alice).statusCode(), "and invites onto it");
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private net.onetechly.brief.service.FirstBoardOwner firstBoardOwner;
+
+    @Test
+    void theStartUpStoresTheOwnerOfBoardOneOnceAndKeepsAHandOver() throws Exception {
+        firstBoardOwner.run(null);
+        assertEquals(OWNER, jdbc.queryForObject("select owner_id from board where board_id = 1", Integer.class));
+        jdbc.update("update board set owner_id = ? where board_id = 1", BOB); // handed over
+        firstBoardOwner.run(null);
+        assertEquals(BOB, jdbc.queryForObject("select owner_id from board where board_id = 1", Integer.class));
+    }
+
+    @Test
+    void boardOneIsNeverDeletedEvenWhenNobodyIsLeft() throws Exception {
+        assertEquals(200, send("POST", "/invitations/accept", tokenJson(linkSecret(alice, CLUB)), owner).statusCode());
+        assertEquals(200, send("POST", "/boards/1/leave", null, owner).statusCode());
+        assertEquals(200, send("POST", "/accounts/" + ALICE + "/deletion", "{\"password\":\"secret12\"}", alice).statusCode());
+        assertEquals(200, send("POST", "/accounts/" + BOB + "/deletion", "{\"password\":\"secret12\"}", bob).statusCode());
+
+        assertEquals(0, jdbc.queryForObject("select count(*) from board_member where board_id = 1", Integer.class));
+        assertEquals(1, jdbc.queryForObject("select count(*) from board where board_id = 1", Integer.class), "board 1 stays");
+        assertNull(jdbc.queryForObject("select owner_id from board where board_id = 1", Integer.class),
+                "run again through the setting");
     }
 
     @Test

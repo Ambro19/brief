@@ -176,7 +176,8 @@ What the deployed application reads:
 | `BRIEF_RESEND_WEBHOOK_SECRET` | **you, in the dashboard** | 2.7. The signing secret (`whsec_...`) of the Resend webhook to `/webhooks/resend`. Without it Brief! does not learn when a mail bounces |
 | `BRIEF_VAPID_PUBLIC_KEY`, `BRIEF_VAPID_PRIVATE_KEY` | **you, in the dashboard** | 2.8. The key pair for notifications, from `npx web-push generate-vapid-keys`. The private key is a secret. Without both, notifications are off |
 | `BRIEF_BOARD` | `render.yaml`: `closed` | `closed`: joining needs an invitation and reading a sign-in. `open`: anyone reads and joins |
-| `BRIEF_OWNER_USERNAME` | **you, in the dashboard** | The member who runs the board and sends invitations (on briefmessage.net: `AmbroLum`) |
+| `BRIEF_OWNER_USERNAME` | **you, in the dashboard** | 3.2: the operator of the service (the operator page), and the first owner of board 1 (on briefmessage.net: `AmbroLum`) |
+| `BRIEF_SIGNUP` | **you, in the dashboard** | 3.2. `open`: newcomers may start a board of their own without an invitation. Empty or `invitation`: joining needs an invitation |
 
 ## Features
 
@@ -211,6 +212,11 @@ What the deployed application reads:
 - **Since 2.9:** **Your account** changes the **password** (every other device is signed out) and a confirmed
   **email address** (the current address approves, then the new one confirms; the account keeps the old one
   until then). The offer to turn on notifications appears once on the board, after a member's first mention.
+- **Since 3.2:** a **front page** for visitors (with a live 255-character composer), **Start a board** for
+  newcomers when `BRIEF_SIGNUP=open`, and an **operator page** for `BRIEF_OWNER_USERNAME`: counts of
+  accounts, boards and posts (never what anyone wrote) and **suspending** a board used for abuse. Board 1
+  is an ordinary board: its owner can hand it over by leaving it. The start-up log no longer shows the
+  database address.
 - **Since 3.1:** **boards of your own.** *New board* creates a board you run; invite people onto it as on the
   first board. With more than one board, the list at the top left changes between them. An invitation to an
   address that already has an account asks them to sign in and join.
@@ -368,7 +374,8 @@ post it wrote, at once (web app: **Your account**). The board owner cannot delet
 | `BRIEF_LOGIN_MAX_FAILURES` | 5 | Spring only. Attempts before a lock-out |
 | `BRIEF_LOGIN_LOCKOUT_MINUTES` | 15 | Spring only. Length of the lock-out |
 | `BRIEF_BOARD` | open | Spring only, 2.5. `open` or `closed` (strict mode only). See "A closed board" |
-| `BRIEF_OWNER_USERNAME` | empty | Spring only, 2.5. The username of the member who runs the board and can invite |
+| `BRIEF_OWNER_USERNAME` | empty | Spring only, 2.5. The username of the member who runs the board and can invite. 3.2: the operator of the service; stored as board 1's owner at start-up |
+| `BRIEF_SIGNUP` | invitation | Spring only, 3.2. `open`: a newcomer without an invitation may create an account with a new board of their own. `invitation`: as before |
 | `BRIEF_INVITATION_DAYS` | 7 | Spring only, 2.5. How long an invitation link works |
 | `BRIEF_INVITE_CODE` | empty | Spring only, 2.4. No longer used as a code since 2.5; set with no `BRIEF_BOARD`, it keeps the board closed |
 | `BRIEF_PUBLIC_URL` | `http://localhost:8080` | Spring only, 2.4. The address of the web app, used in mailed links |

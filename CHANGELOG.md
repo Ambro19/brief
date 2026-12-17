@@ -1,5 +1,58 @@
 # Changelog
 
+## 3.2.0 - 2026-12-17
+
+**The front door (milestone M4, third of three releases).** Anyone can find out what Brief! is and, when the
+operator opens sign-up, start a board of their own. The operator of the service is no longer just the owner
+of board 1.
+
+- **Front page:** a visitor on a closed site who comes without a link now sees what Brief! is before any
+  form: the headline "Say it in 255.", a real composer with the 255-character ruler to type into, how it
+  works in three steps, an example board, who it is for, and early-access pricing (free; paid plans announced
+  at least 30 days ahead, as the pricing page says). Light and dark, phone and desktop. A visitor with an
+  invitation, reset, confirmation or approval link goes straight to what the link is for, as before.
+- **Start a board** (`BRIEF_SIGNUP=open`, new setting, default `invitation`): `POST /register` with `board`
+  creates the account together with a new board it runs. The newcomer joins no other board. Posting and
+  inviting wait for the confirmed address. Five tries to start a board per address within 15 minutes, and at
+  most 60 new boards an hour from everyone together, boards started by members counted too (in the database). An invitation and a new board
+  in one request are refused. Refused at start-up in compat mode, where nobody confirms an address. `GET /health` adds `signup`. Until the setting is `open`, the front
+  page says joining is by invitation and offers only *Sign in*.
+- **Inviting needs a confirmed address** (`POST /invitations` and `/invitations/link`), like posting.
+- **Operator:** `BRIEF_OWNER_USERNAME` now names the operator of the service. `GET /me` adds `is_operator`,
+  and the operator sees *Operator* in the web app: counts of accounts, boards and posts, and one line per
+  board (owner, members, posts, started). Never post text, addresses or member lists: the server does not
+  send them. Only the operator cannot delete their account.
+- **Suspending a board** (`POST /operator/boards/{id}/suspend`, `/lift`, migration V10 `board.suspended_at`):
+  nothing on a suspended board can be read or written by anyone, its invitations stop working, and
+  `GET /boards` marks it `suspended`, so its members see a notice instead of an empty board. Nobody can leave
+  it while it is suspended; members can still delete their accounts (which deletes their posts, as always).
+  The operator cannot suspend a board they run, nor board 1.
+- **Board 1 is an ordinary board:** at start-up the member named by `BRIEF_OWNER_USERNAME` is stored as its
+  owner, once (`FirstBoardOwner`). From then on its owner can leave it, which hands it to the member who joined
+  first, and it never goes back to the setting unless nobody is left. Board 1 itself is never deleted.
+- **Start-up log:** the database line names only the kind of database ("PostgreSQL (address and credentials
+  hidden)"), never host, port, name, user or password. Flyway's and the connection pool's own lines, which
+  named the address and the database user, are no longer written (they come back as warnings on a problem). New lines for sign-up and for suspended boards; the
+  owner line is now the operator line.
+- **Web app:** *Start a board* in the account form (with a board name), a card that recognises one's own
+  invitation link (no more "Join" for a board one runs), *Back to <board name>* instead of *Back to everyone*,
+  *Leave this board* for board 1 too.
+- **Independent review:** no way into another board, past a suspension, or into the operator page found. Fixed
+  from it: a suspended board could be left (and so emptied); the account page was hidden behind the suspended
+  notice; Flyway and the connection pool still logged the database address; the in-memory sign-up limit
+  could be reset (now also a cap in the database); board 1 could be suspended; the start-up could overwrite a
+  hand-over made at the same moment (now one conditional update); open sign-up in compat mode; the front page
+  hid a notification's link; operator buttons without the board's name for screen readers. Noted for later:
+  the operator page makes three counts per board with no paging (fine for hundreds of boards); accounts that
+  never confirm their address are not removed yet; a 3.1.0 instance running beside 3.2.0 during the deploy
+  ignores suspensions, and after board 1 is handed over a rollback to 3.1.0 could delete board 1 if its last
+  member left there.
+- **API reference:** `board` in `Registration`, `signup` in health, `is_operator`, `suspended`, the operator
+  endpoints, and a "New in 3.2" paragraph.
+- **Tests:** `StartABoardTest` (9), `OperatorTest` (9), `MigrationV10Test`, `FirstBoardOwnerTest`, more in
+  `OwnBoardsTest`, `AccountServiceTest` and `StartupReportTest`, `SignupTest`. Web app: 34 browser checks; 30 of 30 planted bugs
+  caught. Stage 2 for the server: `backend-spring/tools/plant-bugs-3.2.0.ps1` (39 bugs, 39 caught here).
+
 ## 3.1.0 - 2026-12-11
 
 **Boards of their own (milestone M4, second of three releases).** A member creates a board, invites people

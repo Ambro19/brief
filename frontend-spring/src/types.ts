@@ -63,6 +63,11 @@ export interface ServerInfo {
   push: boolean;
   /** 2.9: password and confirmed address can be changed while signed in. False on older servers. */
   accountChanges: boolean;
+  /**
+   * 3.2: "open" when a newcomer may start a board of their own without an invitation, even on a
+   * closed board; "invitation" otherwise, and on older servers.
+   */
+  signup: "open" | "invitation";
 }
 
 /** One place where the member is signed in (GET /sessions, 2.8). Times are seconds since 1970. */
@@ -96,6 +101,8 @@ export interface Profile {
   can_post: boolean;
   /** True for the member who runs the board and can invite people (2.5). Missing from older servers. */
   is_owner?: boolean;
+  /** 3.2: the member who runs the service (BRIEF_OWNER_USERNAME): the web app shows the operator page. */
+  is_operator?: boolean;
   /** 2.7: mail to the address is known to bounce (absent on older servers). */
   email_bounced?: boolean;
   /** 2.9: a new address waiting for its link to be opened; the account keeps `email` until then. */
@@ -126,6 +133,30 @@ export interface BoardSummary {
   is_owner: boolean;
   /** Everyone on it, the member included. */
   members: number;
+  /** 3.2: the operator suspended it; nothing on it can be read or written until that is lifted. */
+  suspended?: boolean;
+}
+
+/** One board on the operator page (3.2): counts only, never posts or members. Times are seconds since 1970. */
+export interface OperatorBoard {
+  board_id: number;
+  name: string;
+  owner: string | null;
+  members: number;
+  posts: number;
+  posts_7_days: number;
+  created_at: number;
+  suspended_at: number | null;
+}
+
+/** GET /operator/summary (3.2). */
+export interface OperatorSummary {
+  accounts: number;
+  boards: number;
+  suspended_boards: number;
+  posts: number;
+  posts_7_days: number;
+  boards_list: OperatorBoard[];
 }
 
 /** An invitation as the board owner sees it in the list (GET /invitations, 2.5). */

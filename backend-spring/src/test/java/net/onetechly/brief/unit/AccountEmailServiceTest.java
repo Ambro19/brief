@@ -104,7 +104,8 @@ class AccountEmailServiceTest {
 
         assertEquals(new Profile(1, "Ada", null, false, true, false, false), service.profile(1), "no address: nothing to wait for");
         assertEquals(new Profile(2, "Ben", "ben@example.test", false, false, false, false), service.profile(2), "address given, not confirmed");
-        assertEquals(new Profile(3, "Cy", "cy@example.test", true, true, true, false), service.profile(3), "Cy runs the board (2.5)");
+        assertEquals(new Profile(3, "Cy", "cy@example.test", true, true, true, false, null, false, null, true), service.profile(3),
+                "Cy runs the board (2.5) and the service (3.2.0)");
         assertThrows(NotFoundException.class, () -> service.profile(99));
     }
 

@@ -51,6 +51,25 @@ export function JoinBoardCard({ session, invitation, onJoined, onDismiss, onSess
     }
   }
 
+  // 3.2: the member's own link (the owner checking what it looks like, as on December 16). Joining
+  // a board one already runs makes no sense, so the card says what the link does instead.
+  if (info.inviter.toLowerCase() === session.username.toLowerCase()) {
+    return (
+      <section className="card join" aria-label="Invitation">
+        <h2 className="card-title">This is your own invitation to {boardName}</h2>
+        <p>
+          It works for whoever you send it to: they'll see "{info.inviter} invited you to {boardName}" and can create an account or sign
+          in to join. You're already on {boardName}.
+        </p>
+        <p className="banner-actions">
+          <button type="button" className="btn btn-quiet" onClick={onDismiss}>
+            Close
+          </button>
+        </p>
+      </section>
+    );
+  }
+
   return (
     <section className="card join" aria-label="Invitation">
       <h2 className="card-title">

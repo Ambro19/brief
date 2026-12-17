@@ -7,6 +7,8 @@ import { ApprovalPanel } from "./components/ApprovalPanel";
 import { EmailStatus } from "./components/EmailStatus";
 import { InvitePanel } from "./components/InvitePanel";
 import { JoinBoardCard } from "./components/JoinBoardCard";
+import { Landing } from "./components/Landing";
+import { OperatorPanel } from "./components/OperatorPanel";
 import { LeaveBoard } from "./components/LeaveBoard";
 import { NewBoardPanel } from "./components/NewBoardPanel";
 import type { OpenInvitation } from "./components/AuthPanel";
@@ -38,13 +40,15 @@ type View =
   | { kind: "mentions" }
   | { kind: "invite" } // the board owner's "Invite people" (2.5)
   | { kind: "account" } // "Your account", with deletion (2.5)
-  | { kind: "new-board" }; // 3.1: "New board"
+  | { kind: "new-board" } // 3.1: "New board"
+  | { kind: "operator" }; // 3.2: the operator page
 
 function viewFromHash(hash: string): View {
   if (hash === "#/mentions") return { kind: "mentions" };
   if (hash === "#/invite") return { kind: "invite" };
   if (hash === "#/account") return { kind: "account" };
   if (hash === "#/new-board") return { kind: "new-board" };
+  if (hash === "#/operator") return { kind: "operator" };
   const match = /^#\/u\/(\d+)$/.exec(hash);
   return match ? { kind: "user", accountId: Number(match[1]) } : { kind: "all" };
 }
@@ -179,6 +183,11 @@ export default function App({ fresh, greeting, onSwitchBoard }: AppProps) {
   /** An invitation link this page was opened with, once the server has said it still works (2.5). */
   const [invitation, setInvitation] = useState<OpenInvitation | null>(null);
   const [view, setView] = useState<View>(() => viewFromHash(window.location.hash));
+  /**
+   * 3.2: a visitor left the front page through one of its buttons: the form to open on. Null while
+   * the front page is shown (or has nothing to do with this visit).
+   */
+  const [entry, setEntry] = useState<"signin" | "register" | null>(null);
   const [feed, setFeed] = useState<Feed>(EMPTY_FEED);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [accounts, setAccounts] = useState<PublicAccount[]>([]);
@@ -686,6 +695,20 @@ export default function App({ fresh, greeting, onSwitchBoard }: AppProps) {
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
 
+  // 3.2: while the board on screen is suspended, ask now and then whether that was lifted.
+  const onSuspendedBoard = boards?.find((board) => board.board_id === chosenBoard)?.suspended === true;
+  useEffect(() => {
+    if (!onSuspendedBoard) return;
+    const timer = window.setInterval(() => void latestLoadBoards.current(), 60_000);
+    return () => window.clearInterval(timer);
+  }, [onSuspendedBoard]);
+  // ... and once it is lifted, read the board again.
+  const wasSuspended = useRef(false);
+  useEffect(() => {
+    if (wasSuspended.current && !onSuspendedBoard) void refresh();
+    wasSuspended.current = onSuspendedBoard;
+  }, [onSuspendedBoard, refresh]);
+
   function go(next: View) {
     window.location.hash = next.kind === "user" ? `#/u/${next.accountId}` : next.kind === "all" ? "#/" : `#/${next.kind}`;
   }
@@ -894,13 +917,15 @@ export default function App({ fresh, greeting, onSwitchBoard }: AppProps) {
   const panel =
     session === null
       ? null
-      : view.kind === "invite" && profile?.is_owner
+      : view.kind === "invite" && profile?.is_owner && !onSuspendedBoard
         ? "invite"
         : view.kind === "account"
           ? "account"
           : view.kind === "new-board" && boards !== null
             ? "new-board"
-            : null;
+            : view.kind === "operator" && profile?.is_operator
+              ? "operator"
+              : null;
   /** 3.1: the board on screen, once the list of boards is known. */
   const activeBoard = boards?.find((board) => board.board_id === chosenBoard) ?? null;
   /** 3.1: a member on one board sees the app as before; with several, the board's name heads the page. */
@@ -923,10 +948,14 @@ export default function App({ fresh, greeting, onSwitchBoard }: AppProps) {
         ? "Your account"
         : panel === "new-board"
           ? "New board"
+        : panel === "operator"
+          ? "Operator"
         : showingMentions
           ? "Mentions of you"
           : closedToMe
-            ? "Members only"
+            ? entry === "register" && server?.signup === "open" && invitation === null
+              ? "Start a board"
+              : "Members only"
             : session === null && server === null
               ? "Brief!" // not known yet whether a visitor may read here: promise nothing
               : viewedAccountId === null
@@ -937,10 +966,50 @@ export default function App({ fresh, greeting, onSwitchBoard }: AppProps) {
                   ? "Your posts"
                   : `Posts by ${viewedName}`;
 
+  /**
+   * 3.2: the front page. For a visitor who is not signed in on a closed board and came without a
+   * link (invitation, password reset, confirmation, approval): until 3.1 they met the sign-in
+   * form; now they see what Brief! is, with "Start a board" when sign-up is open.
+   */
+  const showLanding =
+    session === null &&
+    server?.board === "closed" &&
+    mailedLink === null &&
+    openedOnBoard === null && // a notification's link: sign in to read it
+    view.kind !== "mentions" &&
+    invitation === null &&
+    resetSecret === null &&
+    approveSecret === null &&
+    entry === null;
+  if (showLanding && server) {
+    return (
+      <Landing
+        server={server}
+        onStart={() => {
+          setEntry("register");
+          window.scrollTo(0, 0);
+        }}
+        onSignIn={() => {
+          setEntry("signin");
+          window.scrollTo(0, 0);
+        }}
+      />
+    );
+  }
+  /** 3.1: the name the "Back to …" button gives the list of posts. */
+  const listName = manyBoards && activeBoard ? activeBoard.name : "all posts";
+
   return (
     <div className="shell">
       <aside className="rail">
-        <a className="brand" href="#/" aria-label="Brief!, home">
+        <a
+          className="brand"
+          href="#/"
+          aria-label="Brief!, home"
+          onClick={() => {
+            if (session === null) setEntry(null); // 3.2: back to the front page
+          }}
+        >
           <span className="brand-name">Brief!</span>
           <span className="brand-line">Say it in 255.</span>
         </a>
@@ -978,7 +1047,8 @@ export default function App({ fresh, greeting, onSwitchBoard }: AppProps) {
                         </option>
                       ))}
                     </select>
-                    {activeBoard && !(activeBoard.board_id === 1 && activeBoard.is_owner) && (
+                    {/* 3.2: board 1 too: its owner hands it over by leaving, like any board. */}
+                    {activeBoard && !activeBoard.suspended && (
                       <LeaveBoard
                         key={activeBoard.board_id}
                         session={session}
@@ -1005,7 +1075,7 @@ export default function App({ fresh, greeting, onSwitchBoard }: AppProps) {
               <button type="button" className="btn btn-quiet" onClick={() => go({ kind: "user", accountId: session.account_id })}>
                 Your posts
               </button>
-              {profile?.is_owner && (
+              {profile?.is_owner && !onSuspendedBoard && (
                 <button type="button" className="btn btn-quiet" onClick={() => go({ kind: "invite" })}>
                   Invite people
                 </button>
@@ -1020,6 +1090,11 @@ export default function App({ fresh, greeting, onSwitchBoard }: AppProps) {
                   Your account
                 </button>
               )}
+              {profile?.is_operator && (
+                <button type="button" className="btn btn-quiet" onClick={() => go({ kind: "operator" })}>
+                  Operator
+                </button>
+              )}
               <button type="button" className="btn btn-quiet" onClick={() => void signOut()}>
                 Sign out
               </button>
@@ -1027,8 +1102,9 @@ export default function App({ fresh, greeting, onSwitchBoard }: AppProps) {
           </section>
         ) : (
           <AuthPanel
-            key={invitation?.secret ?? "no-invitation"}
+            key={`${invitation?.secret ?? "no-invitation"}-${entry ?? ""}`}
             invitation={invitation}
+            initialMode={entry ?? undefined}
             onSignedIn={signedIn}
             takenUsernames={loadState === "ready" && !closedToMe ? takenUsernames : null}
             server={server}
@@ -1072,7 +1148,7 @@ export default function App({ fresh, greeting, onSwitchBoard }: AppProps) {
           <div className="main-head-actions">
             {view.kind !== "all" && (
               <button type="button" className="btn btn-quiet" onClick={() => go({ kind: "all" })}>
-                Back to everyone
+                Back to {listName}
               </button>
             )}
             {!closedToMe && (
@@ -1137,6 +1213,14 @@ export default function App({ fresh, greeting, onSwitchBoard }: AppProps) {
               onSessionEnded={() => endSession("Your session ended. Sign in again.")}
             />
           </PanelBusy.Provider>
+        ) : session && panel === "operator" ? (
+          <PanelBusy.Provider value={panelBusy.current}>
+            <OperatorPanel
+              key={`operator-${panelGeneration}`}
+              session={session}
+              onSessionEnded={() => endSession("Your session ended. Sign in again.")}
+            />
+          </PanelBusy.Provider>
         ) : session && panel === "account" ? (
           <PanelBusy.Provider value={panelBusy.current}>
             <AccountPanel
@@ -1157,6 +1241,16 @@ export default function App({ fresh, greeting, onSwitchBoard }: AppProps) {
               boards={boards}
             />
           </PanelBusy.Provider>
+        ) : session && activeBoard?.suspended ? (
+          // 3.2: the operator suspended this board. Nothing on it can be read until that is lifted.
+          <section className="card suspended-notice" aria-label="Board suspended">
+            <h2 className="card-title">{activeBoard.name} is suspended</h2>
+            <p>
+              The operator of Brief! has suspended this board, so nothing on it can be read or posted for now, and its invitation links
+              don't work. Nothing on it has been deleted. To ask why, or to ask for it back, write to{" "}
+              <a href="mailto:support@briefmessage.net">support@briefmessage.net</a>.
+            </p>
+          </section>
         ) : (
           <>
             {session && profile && (
@@ -1242,10 +1336,33 @@ export default function App({ fresh, greeting, onSwitchBoard }: AppProps) {
             ) : loadState === "loading" && shown.length === 0 ? (
               <p className="quiet">{session === null && server === null ? "Connecting…" : "Loading posts…"}</p>
             ) : closedToMe ? (
-              <div className="notice">
-                <p className="notice-title">This board is for invited members.</p>
-                <p>Sign in to read and post. To join, ask the person who runs this board to invite you.</p>
-              </div>
+              entry === "register" && server?.signup === "open" && invitation === null ? (
+                // 3.2: came from "Start a board" on the front page.
+                <div className="notice">
+                  <p className="notice-title">Your board, in one step.</p>
+                  <p>
+                    Name your board and create your account in the form. Then confirm your address from the mail we send, and invite the
+                    people you want on it. Only they will be able to read it.
+                  </p>
+                  <p>
+                    <button type="button" className="link" onClick={() => setEntry(null)}>
+                      Back to the front page
+                    </button>
+                  </p>
+                </div>
+              ) : (
+                <div className="notice">
+                  <p className="notice-title">This board is for invited members.</p>
+                  <p>Sign in to read and post. To join, ask the person who runs this board to invite you.</p>
+                  {entry !== null && (
+                    <p>
+                      <button type="button" className="link" onClick={() => setEntry(null)}>
+                        Back to the front page
+                      </button>
+                    </p>
+                  )}
+                </div>
+              )
             ) : shown.length === 0 ? (
               <div className="notice">
                 <p className="notice-title">

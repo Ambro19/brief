@@ -16,6 +16,8 @@ import net.onetechly.brief.repository.BoardMemberRepository;
 import net.onetechly.brief.security.AuthMode;
 import net.onetechly.brief.security.BoardAccess;
 import net.onetechly.brief.security.BoardOwner;
+import net.onetechly.brief.security.Signup;
+import net.onetechly.brief.service.BoardService;
 import net.onetechly.brief.security.EmailPolicy;
 import net.onetechly.brief.security.PasswordPolicy;
 import net.onetechly.brief.security.UsernamePolicy;
@@ -34,6 +36,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -49,6 +52,7 @@ class AccountServiceTest {
 
     private AccountRepository accounts;
     private AccountEmailService emailService;
+    private BoardService boardService;
     private InvitationService invitations;
     private AccountService service;
     private BoardMemberRepository members;
@@ -58,6 +62,7 @@ class AccountServiceTest {
         accounts = mock(AccountRepository.class);
         members = mock(BoardMemberRepository.class);
         emailService = mock(AccountEmailService.class);
+        boardService = mock(BoardService.class);
         invitations = mock(InvitationService.class);
         when(invitations.usable(any())).thenReturn(Optional.empty());
         when(invitations.now()).thenReturn(1_000_000L);
@@ -66,10 +71,15 @@ class AccountServiceTest {
 
     /** The service as Spring would build it for this mode and this invitation code ("" = an open board). */
     private AccountService serviceFor(String mode, String board) {
+        return serviceFor(mode, board, "");
+    }
+
+    /** 3.2.0: and this sign-up setting ("open" or "invitation"). */
+    private AccountService serviceFor(String mode, String board, String signup) {
         AuthMode authMode = new AuthMode(mode);
         return new AccountService(accounts, new UsernamePolicy(authMode), new PasswordPolicy(authMode),
                 new EmailPolicy(authMode), new BoardAccess(authMode, board, ""), emailService,
-                invitations, new BoardOwner("AmbroLum"), bounces, members);
+                invitations, new BoardOwner("AmbroLum"), bounces, members, new Signup(signup), boardService);
     }
 
     /**
@@ -459,5 +469,53 @@ class AccountServiceTest {
 
         assertThrows(BadRequestException.class, () -> service.register(registration("ambroise", "another1")));
         verify(members, never()).save(any(BoardMember.class));
+    }
+
+    // --- 3.2.0: starting a board at sign-up ---
+
+    @Test
+    void startingABoardOnAClosedSiteNeedsOpenSignup() {
+        AccountService closed = serviceFor("strict", "closed", "invitation");
+        assertThrows(ForbiddenException.class, () -> closed.register(
+                Registration.startingBoard("Newcomer", "a-long-pass-phrase-1", "new@example.test", "Our flat")));
+        verify(accounts, never()).save(any());
+        verify(boardService, never()).create(anyInt(), any());
+    }
+
+    @Test
+    void withOpenSignupANewcomerStartsTheirOwnBoardAndJoinsNoOther() {
+        AccountService open = serviceFor("strict", "closed", "open");
+        when(accounts.save(any())).thenAnswer(call -> {
+            Account account = call.getArgument(0);
+            org.springframework.test.util.ReflectionTestUtils.setField(account, "accountId", 42);
+            return account;
+        });
+        open.register(Registration.startingBoard("Newcomer", "a-long-pass-phrase-1", "new@example.test", "  Our flat "));
+        verify(boardService).create(42, "Our flat");
+        verify(members, never()).save(any()); // not on board 1, nor on any other board
+        verify(emailService).startVerification(any()); // the address is still to be confirmed
+    }
+
+    @Test
+    void anInvitationAndANewBoardCannotGoTogether() {
+        AccountService open = serviceFor("strict", "closed", "open");
+        assertThrows(BadRequestException.class, () -> open.register(new Registration("Newcomer",
+                "a-long-pass-phrase-1", "new@example.test", "some-secret", "Our flat")));
+        verify(accounts, never()).save(any());
+    }
+
+    @Test
+    void aBoardNameThatIsNotAcceptableStoresNothing() {
+        AccountService open = serviceFor("strict", "closed", "open");
+        assertThrows(BadRequestException.class, () -> open.register(
+                Registration.startingBoard("Newcomer", "a-long-pass-phrase-1", "new@example.test", "x\u202Ey")));
+        verify(accounts, never()).save(any());
+    }
+
+    @Test
+    void openSignupWithoutABoardNameStillNeedsAnInvitation() {
+        AccountService open = serviceFor("strict", "closed", "open");
+        assertThrows(ForbiddenException.class, () -> open.register(
+                Registration.of("Newcomer", "a-long-pass-phrase-1", "new@example.test")));
     }
 }

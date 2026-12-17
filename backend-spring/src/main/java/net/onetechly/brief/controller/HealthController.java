@@ -1,6 +1,7 @@
 package net.onetechly.brief.controller;
 
 import net.onetechly.brief.security.BoardAccess;
+import net.onetechly.brief.security.Signup;
 import net.onetechly.brief.security.EmailPolicy;
 import net.onetechly.brief.security.PasswordPolicy;
 import net.onetechly.brief.service.PushNotifications;
@@ -21,6 +22,8 @@ import java.util.Map;
  *   sessions         "kept" (2.8): sessions live in the database; "Stay signed in" lasts 30 days,
  *                    and Your account lists them (GET /sessions)
  *   push             "on" or "off" (2.8): whether members can turn on notifications
+ *   signup           "open" or "invitation" (3.2.0): whether a newcomer may start a board without
+ *                    an invitation; the web app then shows its front page with "Start a board"
  *
  * A server from before 2.4, and the Javalin edition, send neither of the last two. The web
  * app then shows the forms it always had.
@@ -32,9 +35,11 @@ public class HealthController {
     private final EmailPolicy emailPolicy;
     private final BoardAccess board;
     private final PushNotifications push;
+    private final Signup signup;
 
     public HealthController(PasswordPolicy passwordPolicy, EmailPolicy emailPolicy, BoardAccess board,
-                            PushNotifications push) {
+                            PushNotifications push, Signup signup) {
+        this.signup = signup;
         this.passwordPolicy = passwordPolicy;
         this.emailPolicy = emailPolicy;
         this.board = board;
@@ -51,6 +56,7 @@ public class HealthController {
         body.put("sessions", "kept");
         body.put("push", push.isOn() ? "on" : "off");
         body.put("account_changes", "on"); // 2.9: password and confirmed address can be changed while signed in
+        body.put("signup", signup.name()); // 3.2.0
         return body;
     }
 }
