@@ -32,9 +32,39 @@ function isIphoneOrIpad(): boolean {
  * Installing needs https:// (or localhost). On a plain http:// address the browser never
  * makes the offer, and this component stays empty.
  */
+/** 3.2.1: "Not now" hides the note on this device for good (a member who wants it later finds it in Help). */
+const DISMISSED_KEY = "brief.installHint.dismissed";
+
+function wasDismissed(): boolean {
+  try {
+    return window.localStorage.getItem(DISMISSED_KEY) === "1";
+  } catch {
+    return false; // storage may be off (private browsing): the note simply shows
+  }
+}
+
 export function InstallHint() {
   const [offer, setOffer] = useState<BeforeInstallPromptEvent | null>(null);
   const [installed, setInstalled] = useState(() => isInstalledApp());
+  const [dismissed, setDismissed] = useState(wasDismissed);
+
+  function dismiss() {
+    try {
+      window.localStorage.setItem(DISMISSED_KEY, "1");
+    } catch {
+      // not kept: it comes back on the next visit, which is harmless
+    }
+    setDismissed(true);
+  }
+
+  const notNow = (
+    <>
+      {" "}
+      <button type="button" className="link install-dismiss" onClick={dismiss}>
+        Not now
+      </button>
+    </>
+  );
 
   useEffect(() => {
     const onOffer = (event: Event) => {
@@ -53,6 +83,8 @@ export function InstallHint() {
     };
   }, []);
 
+  if (dismissed) return null;
+
   // First, and even in an installed copy: Samsung Internet's installer builds the package Play
   // Protect blocks. A member who installed Brief! from it before is told how to get Chrome's.
   if (isSamsungInternetOnAndroid() && window.isSecureContext) {
@@ -63,6 +95,7 @@ export function InstallHint() {
           open it in Chrome
         </a>
         , sign in there, then choose Install. (Samsung Internet's installer is blocked by Play Protect on recent Android.)
+        {notNow}
       </p>
     );
   }
@@ -76,18 +109,24 @@ export function InstallHint() {
           type="button"
           className="link"
           onClick={() => {
-            void offer.prompt();
+            offer.prompt().catch(() => setOffer(null)); // an offer already used elsewhere is refused
             void offer.userChoice.finally(() => setOffer(null)); // the browser allows each offer to be used once
           }}
         >
           Install Brief! on this device
         </button>
+        {notNow}
       </p>
     );
   }
 
   if (isIphoneOrIpad() && window.isSecureContext) {
-    return <p className="install">To install Brief! here: tap Share, then Add to Home Screen.</p>;
+    return (
+      <p className="install">
+        To install Brief! here: tap Share, then Add to Home Screen.
+        {notNow}
+      </p>
+    );
   }
 
   return null;

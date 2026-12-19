@@ -9,6 +9,9 @@ import { InvitePanel } from "./components/InvitePanel";
 import { JoinBoardCard } from "./components/JoinBoardCard";
 import { Landing } from "./components/Landing";
 import { OperatorPanel } from "./components/OperatorPanel";
+import { PhoneBar } from "./components/PhoneBar";
+import { useMediaQuery } from "./lib/media";
+import type { MenuItem } from "./components/PhoneBar";
 import { LeaveBoard } from "./components/LeaveBoard";
 import { NewBoardPanel } from "./components/NewBoardPanel";
 import type { OpenInvitation } from "./components/AuthPanel";
@@ -188,6 +191,8 @@ export default function App({ fresh, greeting, onSwitchBoard }: AppProps) {
    * the front page is shown (or has nothing to do with this visit).
    */
   const [entry, setEntry] = useState<"signin" | "register" | null>(null);
+  /** 3.2.1: the phone layout's width; the same number as in styles.css. */
+  const narrow = useMediaQuery("(max-width: 880px)");
   const [feed, setFeed] = useState<Feed>(EMPTY_FEED);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [accounts, setAccounts] = useState<PublicAccount[]>([]);
@@ -999,8 +1004,80 @@ export default function App({ fresh, greeting, onSwitchBoard }: AppProps) {
   /** 3.1: the name the "Back to …" button gives the list of posts. */
   const listName = manyBoards && activeBoard ? activeBoard.name : "all posts";
 
+  /** 3.2.1: on a phone, a signed-in member gets the slim bar instead of the side column. */
+  const compact = session !== null && resetSecret === null;
+  const statusText =
+    loadState === "offline"
+      ? "Server not reachable"
+      : loadState === "loading"
+        ? "Connecting…"
+        : closedToMe
+          ? "Server online"
+          : `Server online, ${accounts.length} ${accounts.length === 1 ? "member" : "members"}`;
+  /** "Leave this board": in the side column on a desktop, in the menu on a phone. */
+  const leaveControl = (where: "rail" | "menu") =>
+    session && manyBoards && activeBoard && !activeBoard.suspended ? (
+      <LeaveBoard
+        key={`${where}-${activeBoard.board_id}`}
+        session={session}
+        board={activeBoard}
+        onLeft={(remaining) => {
+          if (remaining.length > 0) switchTo(remaining[0].board_id, "#/", `You left ${activeBoard.name}.`);
+        }}
+        onSessionEnded={() => endSession("Your session ended. Sign in again.")}
+      />
+    ) : null;
+  const menuItems: MenuItem[] = session
+    ? [
+        {
+          label: listName === "all posts" ? "All posts" : `Posts on ${listName}`,
+          onSelect: () => go({ kind: "all" }),
+          current: view.kind === "all",
+        },
+        {
+          label: "Your posts",
+          onSelect: () => go({ kind: "user", accountId: session.account_id }),
+          current: view.kind === "user" && view.accountId === session.account_id,
+        },
+        ...(profile?.is_owner && !onSuspendedBoard
+          ? [{ label: "Invite people", onSelect: () => go({ kind: "invite" }), current: panel === "invite" }]
+          : []),
+        ...(boards !== null
+          ? [{ label: "New board", onSelect: () => go({ kind: "new-board" }), current: panel === "new-board" }]
+          : []),
+        ...(profile ? [{ label: "Your account", onSelect: () => go({ kind: "account" }), current: panel === "account" }] : []),
+        ...(profile?.is_operator
+          ? [{ label: "Operator", onSelect: () => go({ kind: "operator" }), current: panel === "operator" }]
+          : []),
+        { label: "Sign out", onSelect: () => void signOut() },
+      ]
+    : [];
+
   return (
-    <div className="shell">
+    <>
+      {/* 3.2.1: outside the grid below, so that it stays at the top of the whole page while scrolling. */}
+      {compact && session && (
+        <PhoneBar
+          username={session.username}
+          emailLine={profile?.email ? `${profile.email}${profile.email_verified ? "" : " (not confirmed)"}` : null}
+          loadState={loadState}
+          statusText={statusText}
+          boards={boards}
+          activeBoard={activeBoard}
+          onChooseBoard={(boardId) => {
+            const next = boards?.find((board) => board.board_id === boardId);
+            if (next) switchTo(next.board_id, "#/", `You're on ${next.name}.`);
+          }}
+          unreadMentions={unreadMentions}
+          unreadLabel={unreadLabel}
+          onMentions={() => go({ kind: "mentions" })}
+          mentionsOpen={view.kind === "mentions"}
+          items={menuItems}
+          leave={leaveControl("menu")}
+          routeKey={`${window.location.hash}|${chosenBoard ?? ""}|${view.kind}`}
+        />
+      )}
+    <div className="shell" data-compact={compact || undefined}>
       <aside className="rail">
         <a
           className="brand"
@@ -1048,17 +1125,7 @@ export default function App({ fresh, greeting, onSwitchBoard }: AppProps) {
                       ))}
                     </select>
                     {/* 3.2: board 1 too: its owner hands it over by leaving, like any board. */}
-                    {activeBoard && !activeBoard.suspended && (
-                      <LeaveBoard
-                        key={activeBoard.board_id}
-                        session={session}
-                        board={activeBoard}
-                        onLeft={(remaining) => {
-                          if (remaining.length > 0) switchTo(remaining[0].board_id, "#/", `You left ${activeBoard.name}.`);
-                        }}
-                        onSessionEnded={() => endSession("Your session ended. Sign in again.")}
-                      />
-                    )}
+                    {leaveControl("rail")}
                   </>
                 )}
               </div>
@@ -1067,8 +1134,9 @@ export default function App({ fresh, greeting, onSwitchBoard }: AppProps) {
               <button type="button" className="btn btn-quiet" onClick={() => go({ kind: "mentions" })}>
                 Mentions
                 {unreadMentions > 0 && (
-                  <span className="badge" aria-label={`${unreadLabel} new`}>
-                    {unreadLabel}
+                  <span className="badge">
+                    <span aria-hidden="true">{unreadLabel}</span>
+                    <span className="visually-hidden">, {unreadLabel} new</span>
                   </span>
                 )}
               </button>
@@ -1115,13 +1183,7 @@ export default function App({ fresh, greeting, onSwitchBoard }: AppProps) {
 
         <p className="status" data-state={loadState}>
           <span className="status-dot" aria-hidden="true" />
-          {loadState === "offline"
-            ? "Server not reachable"
-            : loadState === "loading"
-              ? "Connecting…"
-              : closedToMe
-                ? "Server online"
-                : `Server online, ${accounts.length} ${accounts.length === 1 ? "member" : "members"}`}
+          {statusText}
         </p>
         <p className="rail-links">
           <a href="/docs/index.html">API docs</a>
@@ -1139,7 +1201,8 @@ export default function App({ fresh, greeting, onSwitchBoard }: AppProps) {
             , a screenshot API for developers.
           </p>
         )}
-        <InstallHint />
+        {/* 3.2.1: one install note at a time: on a phone it closes the page instead. */}
+        {!(compact && narrow) && <InstallHint />}
       </aside>
 
       <main className="main">
@@ -1425,9 +1488,24 @@ export default function App({ fresh, greeting, onSwitchBoard }: AppProps) {
         )}
       </main>
 
+      {/* 3.2.1: on a phone the links and the install note close the page, after the posts. */}
+      {compact && (
+        <footer className="page-foot">
+          <p className="page-foot-links">
+            <a href="/help/index.html">Help</a>
+            <a href="/terms.html">Terms</a>
+            <a href="/privacy.html">Privacy</a>
+            <a href="/docs/index.html">API docs</a>
+          </p>
+          {narrow && <InstallHint />}
+          <p className="page-foot-maker">Brief! by OneTechly</p>
+        </footer>
+      )}
+
       <div className="toast" role="status" aria-live="polite" data-show={toast !== null}>
         {toast}
       </div>
     </div>
+    </>
   );
 }

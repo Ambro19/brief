@@ -6,8 +6,8 @@ import type { BoardSummary, Session } from "../types";
  * 3.1: "Leave this board", under the board list in the rail (only for members on more than one
  * board: an account must keep one). Asks once more before acting, in the page, not in a browser
  * dialog. Leaving deletes the member's posts on that board. A board they run goes to the member
- * who joined it first, or is deleted when nobody else is on it; the owner of board 1 cannot leave
- * it (a setting names them), so the control is not shown to them there.
+ * who joined it first, or is deleted when nobody else is on it (3.2: board 1 too can be left; it
+ * is never deleted). 3.2.1: on a phone it sits in the menu.
  */
 
 type Props = {
@@ -51,7 +51,9 @@ export function LeaveBoard({ session, board, onLeft, onSessionEnded }: Props) {
         {board.is_owner
           ? others > 0
             ? " You run it: it goes to the member who joined it first."
-            : " Nobody else is on it, so it is deleted."
+            : board.board_id === 1
+              ? " Nobody else is on it; it stays, empty."
+              : " Nobody else is on it, so it is deleted."
           : ""}
       </p>
       {problem && (

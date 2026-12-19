@@ -1,5 +1,37 @@
 # Changelog
 
+## 3.2.1 - 2026-12-18
+
+**The app on a phone.** Web app only: no server change, no database change.
+
+- **A slim bar instead of the side column.** On a phone, a signed-in member used to scroll past the big
+  "Brief!", their name, the board list, "Leave this board", six buttons, the server status, four links and
+  the install note before reaching a board: its posts began halfway down the second screen. Now the top is
+  one bar that stays put while scrolling: "Brief!" with the server dot, **Mentions** (with the count of new
+  ones) and **Menu**, and under it the board picker for members on more than one board. The composer and
+  the first posts are on the first screen.
+- **Menu** opens in place under the bar: who is signed in, the board's posts, Your posts, Invite people,
+  New board, Your account, Operator (for the operator), Sign out, then "Leave this board" (asked twice, as
+  before) and the Help, Terms, Privacy and API docs links. It closes on a choice, on Escape or on a tap
+  outside; the keyboard moves into it and back to Menu.
+- **Help, Terms, Privacy and API docs close the page**, after the posts, as on most sites, and are in the
+  menu too. The server status shows its words only when something is wrong.
+- **The install note** (open it in Chrome, for Samsung Internet; Install on other browsers) sits at the end
+  of the page and has **Not now**, which hides it on that device for good.
+- **The stray dot** above the right end of the ruler was the composer's drag handle, which a finger cannot
+  use: it is gone on touch screens and stays on a desktop.
+- A desktop or tablet wider than 880 pixels looks exactly as in 3.2.0. Visitors who are not signed in see the
+  same pages as before. A phone turned on its side lets the bar scroll away, to keep the little height free.
+- **Independent review**, all fixed: the menu now also closes when the page or board changes another way
+  (leaving a board, the back gesture); the "You left …" note shows above the bar; after a menu choice the
+  keyboard stays on the bar; links and focused posts stop just under the bar instead of behind it; the menu
+  fits short screens on older browsers too; only one install note exists at a time (it could come back after
+  turning a tablet); the server status is no longer read out on every page; the menu closes when a tablet is
+  turned past 880 pixels; "Not now" is big enough for a finger; the count of new mentions is read out
+  properly by screen readers (on a desktop too).
+- **Tests:** 16 new browser checks at a phone's size (48 in all); 48 planted web bugs, all caught, 18 of them
+  new. Server: 575 tests, unchanged.
+
 ## 3.2.0 - 2026-12-17
 
 **The front door (milestone M4, third of three releases).** Anyone can find out what Brief! is and, when the
